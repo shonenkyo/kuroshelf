@@ -62,6 +62,9 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { UpdateSidebarControl, UpdateToast, useDesktopAutoUpdate } from './UpdateBanner';
 import { TitleCard } from './TitleCard';
 import { TitleTableRow } from './TitleTableRow';
+import { CoverImage } from './CoverImage';
+import { CategoryShowcaseCard, SlidingShowcase } from './SlidingShowcase';
+import { useShowcasePool } from '../lib/showcasePool';
 
 const CategoryModal = lazy(() => import('./CategoryModal').then((m) => ({ default: m.CategoryModal })));
 const DetailDrawer = lazy(() => import('./DetailDrawer').then((m) => ({ default: m.DetailDrawer })));
@@ -155,6 +158,7 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const desktopUpdate = useDesktopAutoUpdate();
+  const showcase = useShowcasePool(items);
 
   const flashNotice = (msg: string) => {
     setNotice(msg);
@@ -566,19 +570,32 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
             <div className="space-y-0.5">
               {counts.populatedTypes.map((m) => {
                 const active = navView.kind === 'type' && navView.type === m.key;
+                const thumb = showcase.pickByType[m.key];
                 return (
                   <button
                     key={m.key}
                     type="button"
                     onClick={() => selectNav({ kind: 'type', type: m.key })}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
                       active
                         ? 'bg-white dark:bg-[#1d2431] text-slate-900 dark:text-slate-100 border border-[#dfe3ea] dark:border-[#2a3342]'
                         : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[#181e28] hover:text-slate-900 dark:hover:text-slate-200 border border-transparent'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 truncate">
-                      {getFormatIcon(m.key)}
+                      {thumb ? (
+                        <span className="w-5 h-6 rounded-sm overflow-hidden shrink-0 border border-black/10 dark:border-white/15 bg-[#12161e]">
+                          <CoverImage
+                            src={thumb.coverUrl}
+                            fallbackSrc={thumb.fallbackCoverUrl}
+                            alt=""
+                            mediaType={m.key}
+                            className="w-full h-full"
+                          />
+                        </span>
+                      ) : (
+                        getFormatIcon(m.key)
+                      )}
                       <span className="truncate">{m.plural}</span>
                     </span>
                     <span className="font-mono-num text-[11px] text-slate-500">
@@ -977,6 +994,7 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
             <Suspense fallback={<div className="py-16 text-center text-xs ks-muted">Loading search…</div>}>
               <SearchSection
                 items={items}
+                showcase={showcase}
                 initialQuery={searchSeed?.query}
                 initialMediaType={searchSeed?.type}
                 searchNonce={searchSeed?.nonce}
@@ -1044,36 +1062,74 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
               )}
 
               {items.length === 0 ? (
-            <div className="mx-auto max-w-xl py-16 text-center">
-              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-                Your library is empty
-              </h2>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Every title you store is organized into dedicated sections for Manhwa, Manhua, Manga, Webcomics, Webnovels, Anime, Novels, and Games. Search existing catalogs online, enter manually, or load sample titles to explore.
-              </p>
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setNavView({ kind: 'search' })}
-                  className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
-                >
-                  Open Search Section
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTitleModalState({ open: true, editing: null, initialTab: 'manual' })}
-                  className="px-4 py-2 text-xs font-medium rounded-lg border border-[#d4d9e2] dark:border-[#2a3342] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1c222d] transition-colors cursor-pointer"
-                >
-                  Manual Entry
-                </button>
-                <button
-                  type="button"
-                  disabled={seeding}
-                  onClick={handleLoadSamples}
-                  className="px-4 py-2 text-xs font-medium rounded-lg border border-[#d4d9e2] dark:border-[#2a3342] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1c222d] disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  {seeding ? 'Loading...' : 'Load 6 Sample Titles'}
-                </button>
+            <div className="mx-auto max-w-5xl py-10 space-y-10">
+              <div className="mx-auto max-w-xl text-center">
+                <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+                  Your library is empty
+                </h2>
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Every title you store is organized into dedicated sections for Manhwa, Manhua, Manga, Webcomics, Webnovels, Anime, Novels, and Games. Search existing catalogs online, enter manually, or load sample titles to explore.
+                </p>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setNavView({ kind: 'search' })}
+                    className="px-4 py-2 text-xs font-medium rounded-lg ks-accent-bg transition-colors cursor-pointer"
+                  >
+                    Open Search Section
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTitleModalState({ open: true, editing: null, initialTab: 'manual' })}
+                    className="px-4 py-2 text-xs font-medium rounded-lg border border-[#d4d9e2] dark:border-[#2a3342] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1c222d] transition-colors cursor-pointer"
+                  >
+                    Manual Entry
+                  </button>
+                  <button
+                    type="button"
+                    disabled={seeding}
+                    onClick={handleLoadSamples}
+                    className="px-4 py-2 text-xs font-medium rounded-lg border border-[#d4d9e2] dark:border-[#2a3342] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1c222d] disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {seeding ? 'Loading...' : 'Load 6 Sample Titles'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Random category showcase cards right on first launch */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-semibold ks-text">
+                    Explore Categories
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={showcase.reshuffle}
+                    className="text-xs font-medium ks-accent-text hover:underline cursor-pointer"
+                  >
+                    Shuffle covers
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                  {MEDIA_TYPES.map((m, idx) => (
+                    <CategoryShowcaseCard
+                      key={m.key}
+                      mediaType={m.key}
+                      label={m.plural}
+                      items={showcase.byType[m.key]}
+                      delaySeed={idx + 2}
+                      onClick={(activeEntry) => {
+                        const target = activeEntry ?? showcase.byType[m.key][0];
+                        setSearchSeed({
+                          query: target && !target.isLocal ? target.title : '',
+                          type: m.key,
+                          nonce: Date.now(),
+                        });
+                        setNavView({ kind: 'search' });
+                      }}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
           ) : visibleItems.length === 0 ? (
@@ -1144,34 +1200,91 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
                 </div>
               )}
 
-              {/* Dedicated Category Stats Strip */}
-              {activeCategoryStats && (
-                <div className="mb-5 flex flex-wrap items-center gap-x-8 gap-y-2 pb-4 border-b border-[#e2e5eb] dark:border-[#1e2430] text-xs">
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono-num text-base font-semibold text-slate-900 dark:text-slate-100">
-                      {activeCategoryStats.total}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">Saved</span>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono-num text-base font-semibold text-blue-600 dark:text-blue-400">
-                      {activeCategoryStats.active}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">Active</span>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono-num text-base font-semibold text-emerald-600 dark:text-emerald-400">
-                      {activeCategoryStats.completed}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">Completed</span>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono-num text-base font-semibold text-slate-900 dark:text-slate-100">
-                      {Math.round(activeCategoryStats.totalProgress).toLocaleString()}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">
-                      {activeCategoryStats.unit} logged
-                    </span>
+              {/* Dedicated Category Showcase Banner with Random Sliding Covers */}
+              {activeCategoryStats && navView.kind === 'type' && (
+                <div className="relative mb-6 rounded-xl border ks-border bg-[#10141c] overflow-hidden">
+                  {showcase.pickByType[navView.type] && (
+                    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                      <CoverImage
+                        src={showcase.pickByType[navView.type].coverUrl}
+                        fallbackSrc={showcase.pickByType[navView.type].fallbackCoverUrl}
+                        alt=""
+                        mediaType={navView.type}
+                        className="w-full h-full scale-125 opacity-25 blur-2xl"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-r from-[#0e1118]/95 via-[#0e1118]/80 to-[#0e1118]/55" />
+                    </div>
+                  )}
+
+                  <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 sm:p-5">
+                    <div className="space-y-2.5 min-w-0">
+                      <div className="flex items-center gap-2.5">
+                        <span className="p-1.5 rounded-lg bg-white/10 text-white/90 border border-white/10">
+                          {getFormatIcon(navView.type)}
+                        </span>
+                        <div>
+                          <h2 className="font-display text-lg font-bold text-white leading-tight">
+                            {currentHeading}
+                          </h2>
+                          <p className="text-[11.5px] text-slate-300/80">
+                            Random {currentHeading.toLowerCase()} cover showcase — click any cover to search
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs pt-1">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="font-mono-num text-base font-semibold text-white">
+                            {activeCategoryStats.total}
+                          </span>
+                          <span className="text-slate-300/75">Saved</span>
+                        </div>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="font-mono-num text-base font-semibold text-blue-400">
+                            {activeCategoryStats.active}
+                          </span>
+                          <span className="text-slate-300/75">Active</span>
+                        </div>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="font-mono-num text-base font-semibold text-emerald-400">
+                            {activeCategoryStats.completed}
+                          </span>
+                          <span className="text-slate-300/75">Completed</span>
+                        </div>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="font-mono-num text-base font-semibold text-white">
+                            {Math.round(activeCategoryStats.totalProgress).toLocaleString()}
+                          </span>
+                          <span className="text-slate-300/75">
+                            {activeCategoryStats.unit} logged
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <SlidingShowcase
+                      items={showcase.byType[navView.type]}
+                      variant="banner"
+                      autoIntervalMs={4200}
+                      onShuffle={showcase.reshuffle}
+                      onSelect={(entry) => {
+                        const existing = items.find(
+                          (it) => it.title.toLowerCase() === entry.title.toLowerCase()
+                        );
+                        if (existing) {
+                          setSelectedItemId(existing.id);
+                          return;
+                        }
+                        if (!entry.isLocal) {
+                          setSearchSeed({
+                            query: entry.title,
+                            type: navView.type,
+                            nonce: Date.now(),
+                          });
+                          setNavView({ kind: 'search' });
+                        }
+                      }}
+                    />
                   </div>
                 </div>
               )}
@@ -1179,25 +1292,40 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
               {/* Grouped Category Shelves inside My Library (auto-created per added title type) */}
               {navView.kind === 'all' && layout === 'shelves' ? (
                 <div className="space-y-9">
-                  {MEDIA_TYPES.map((m) => {
+                  {MEDIA_TYPES.map((m, idx) => {
                     const group = visibleItems.filter((i) => i.mediaType === m.key);
                     if (group.length === 0) return null;
                     const totalLogged = group.reduce((sum, i) => sum + i.progressCurrent, 0);
                     return (
                       <section key={m.key} className="space-y-3">
-                        <div className="flex items-center justify-between gap-4 pb-2 border-b border-[#eceef2] dark:border-[#1e2430]">
-                          <div className="flex items-baseline gap-2.5 min-w-0">
-                            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                              {m.plural}
-                            </h2>
-                            <span className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
-                              {group.length}
-                            </span>
-                            {totalLogged > 0 && (
-                              <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500">
-                                · {Math.round(totalLogged).toLocaleString()} {getUnitShort(m.defaultUnit)} logged
+                        <div className="flex items-center justify-between gap-4 pb-2.5 border-b border-[#eceef2] dark:border-[#1e2430]">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => selectNav({ kind: 'type', type: m.key })}
+                              title={`Open ${m.plural}`}
+                              className="w-10 aspect-[3/4] rounded-md overflow-hidden border ks-border shrink-0 cursor-pointer hover:border-[var(--ks-accent)] transition-colors shadow-xs"
+                            >
+                              <SlidingShowcase
+                                items={showcase.byType[m.key]}
+                                variant="card"
+                                autoIntervalMs={4400 + ((idx * 617) % 2200)}
+                                className="w-full h-full"
+                              />
+                            </button>
+                            <div className="flex items-baseline gap-2.5 min-w-0">
+                              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                                {m.plural}
+                              </h2>
+                              <span className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
+                                {group.length}
                               </span>
-                            )}
+                              {totalLogged > 0 && (
+                                <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500">
+                                  · {Math.round(totalLogged).toLocaleString()} {getUnitShort(m.defaultUnit)} logged
+                                </span>
+                              )}
+                            </div>
                           </div>
                           <div className="flex items-center gap-3 shrink-0">
                             <button

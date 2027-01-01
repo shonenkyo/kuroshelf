@@ -1343,69 +1343,89 @@ app.get('/api/metadata/search', async (req, res) => {
       return out;
     };
 
+    let upstreamAttempts = 0;
+    let upstreamFailures = 0;
+    const track = async <T,>(promise: Promise<T[]>): Promise<T[]> => {
+      upstreamAttempts += 1;
+      try {
+        return await promise;
+      } catch (err) {
+        upstreamFailures += 1;
+        console.warn('Metadata provider error:', err instanceof Error ? err.message : err);
+        return [];
+      }
+    };
+
     let results: NormalizedMetadata[] = [];
 
     if (filterType === 'game') {
       const [steam, wiki] = await Promise.all([
-        searchSteamGames(rawQuery, 8).catch(() => []),
-        searchWikipediaMedia(rawQuery, 'game', 3).catch(() => []),
+        track(searchSteamGames(rawQuery, 8)),
+        track(searchWikipediaMedia(rawQuery, 'game', 3)),
       ]);
       results = dedupeResults([...steam, ...wiki]);
     } else if (filterType === 'webcomic') {
       const [dex, wiki, ani] = await Promise.all([
-        searchMangaDex(rawQuery, 'webcomic', 8).catch(() => []),
-        searchWikipediaMedia(rawQuery, 'webcomic', 3).catch(() => []),
-        searchAniList(rawQuery, 'webcomic', 4).catch(() => []),
+        track(searchMangaDex(rawQuery, 'webcomic', 8)),
+        track(searchWikipediaMedia(rawQuery, 'webcomic', 3)),
+        track(searchAniList(rawQuery, 'webcomic', 4)),
       ]);
       results = dedupeResults([...dex, ...wiki, ...ani]);
     } else if (filterType === 'webnovel') {
       const [wuxia, wikiWeb, ranobe, aniNovels, openLib] = await Promise.all([
-        searchWuxiaworld(rawQuery, 6).catch(() => []),
-        searchWikipediaMedia(rawQuery, 'webnovel', 4).catch(() => []),
-        searchRanobeDb(rawQuery, 4, 'webnovel').catch(() => []),
-        searchAniList(rawQuery, 'novel', 4).catch(() => []),
-        searchOpenLibrary(rawQuery, 3).catch(() => []),
+        track(searchWuxiaworld(rawQuery, 6)),
+        track(searchWikipediaMedia(rawQuery, 'webnovel', 4)),
+        track(searchRanobeDb(rawQuery, 4, 'webnovel')),
+        track(searchAniList(rawQuery, 'novel', 4)),
+        track(searchOpenLibrary(rawQuery, 3)),
       ]);
       results = dedupeResults([...wuxia, ...wikiWeb, ...ranobe, ...aniNovels, ...openLib]);
     } else if (filterType === 'novel') {
       const [aniNovels, ranobe, wikiNovels, openLib] = await Promise.all([
-        searchAniList(rawQuery, 'novel', 5).catch(() => []),
-        searchRanobeDb(rawQuery, 4, 'novel').catch(() => []),
-        searchWikipediaMedia(rawQuery, 'novel', 4).catch(() => []),
-        searchOpenLibrary(rawQuery, 5).catch(() => []),
+        track(searchAniList(rawQuery, 'novel', 5)),
+        track(searchRanobeDb(rawQuery, 4, 'novel')),
+        track(searchWikipediaMedia(rawQuery, 'novel', 4)),
+        track(searchOpenLibrary(rawQuery, 5)),
       ]);
       results = dedupeResults([...aniNovels, ...ranobe, ...wikiNovels, ...openLib]);
     } else if (filterType === 'all') {
       const [ani, wuxia, wiki, ranobe, dex, steam, books] = await Promise.all([
-        searchAniList(rawQuery, 'all', 6).catch(() => []),
-        searchWuxiaworld(rawQuery, 3).catch(() => []),
-        searchWikipediaMedia(rawQuery, 'all', 4).catch(() => []),
-        searchRanobeDb(rawQuery, 3, 'novel').catch(() => []),
-        searchMangaDex(rawQuery, 'all', 4).catch(() => []),
-        searchSteamGames(rawQuery, 3).catch(() => []),
-        searchOpenLibrary(rawQuery, 3).catch(() => []),
+        track(searchAniList(rawQuery, 'all', 6)),
+        track(searchWuxiaworld(rawQuery, 3)),
+        track(searchWikipediaMedia(rawQuery, 'all', 4)),
+        track(searchRanobeDb(rawQuery, 3, 'novel')),
+        track(searchMangaDex(rawQuery, 'all', 4)),
+        track(searchSteamGames(rawQuery, 3)),
+        track(searchOpenLibrary(rawQuery, 3)),
       ]);
       // Prioritize AniList hits plus distinct webnovel/webcomic/book/game matches
       results = dedupeResults([...ani, ...wuxia, ...wiki, ...ranobe, ...dex, ...books, ...steam]);
     } else if (filterType === 'anime') {
-      results = await searchAniList(rawQuery, 'anime', 8).catch(() => []);
+      results = await track(searchAniList(rawQuery, 'anime', 8));
       if (results.length < 2) {
         const [jikan, wiki] = await Promise.all([
-          searchJikan(rawQuery, 'anime', 5).catch(() => []),
-          searchWikipediaMedia(rawQuery, 'anime', 3).catch(() => []),
+          track(searchJikan(rawQuery, 'anime', 5)),
+          track(searchWikipediaMedia(rawQuery, 'anime', 3)),
         ]);
         results = dedupeResults([...results, ...jikan, ...wiki]);
       }
     } else {
       const [ani, dex] = await Promise.all([
-        searchAniList(rawQuery, filterType, 6).catch(() => []),
-        searchMangaDex(rawQuery, filterType, 5).catch(() => []),
+        track(searchAniList(rawQuery, filterType, 6)),
+        track(searchMangaDex(rawQuery, filterType, 5)),
       ]);
       results = dedupeResults([...ani, ...dex]);
       if (results.length < 4) {
-        const jikan = await searchJikan(rawQuery, filterType, 5).catch(() => []);
+        const jikan = await track(searchJikan(rawQuery, filterType, 5));
         results = dedupeResults([...results, ...jikan]);
       }
+    }
+
+    if (results.length === 0 && upstreamAttempts > 0 && upstreamFailures === upstreamAttempts) {
+      res.status(502).json({
+        error: 'Unable to reach online catalogs right now. Check your internet connection or restart the server with network access.',
+      });
+      return;
     }
 
     res.json({ results: results.slice(0, 16) });
@@ -1901,6 +1921,459 @@ app.post('/api/metadata/recommendations', async (req, res) => {
   } catch (err) {
     console.error('Recommendations error:', err);
     res.status(502).json({ error: 'Unable to load recommendations right now.' });
+  }
+});
+
+// ---- Live Random Cover Showcase Endpoint (all 8 media categories) ----
+interface ShowcaseEntry {
+  id: string;
+  title: string;
+  mediaType: MediaType;
+  coverUrl: string;
+  fallbackCoverUrl?: string;
+  sourceProvider: string;
+  releaseYear: number | null;
+  rating: number | null;
+  creator: string;
+  tags: string[];
+}
+
+const ANILIST_POPULAR_QUERY = `
+query ($type: MediaType, $countryOfOrigin: CountryCode, $format: MediaFormat, $perPage: Int, $page: Int) {
+  Page(page: $page, perPage: $perPage) {
+    media(type: $type, countryOfOrigin: $countryOfOrigin, format: $format, isAdult: false, sort: [TRENDING_DESC, POPULARITY_DESC]) {
+      id
+      siteUrl
+      type
+      format
+      countryOfOrigin
+      title { english romaji native }
+      coverImage { large extraLarge }
+      description(asHtml: false)
+      chapters
+      volumes
+      episodes
+      genres
+      tags { name isMediaSpoiler }
+      averageScore
+      startDate { year }
+      studios(isMain: true) { nodes { name } }
+      staff(perPage: 2) { edges { role node { name { full } } } }
+    }
+  }
+}
+`;
+
+function shuffleEntries<T>(list: T[]): T[] {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+async function fetchAniListShowcase(
+  mediaType: MediaType,
+  perPage = 14
+): Promise<ShowcaseEntry[]> {
+  const variables: Record<string, unknown> = {
+    perPage,
+    page: Math.floor(Math.random() * 2) + 1,
+  };
+  if (mediaType === 'anime') {
+    variables.type = 'ANIME';
+  } else if (mediaType === 'manga') {
+    variables.type = 'MANGA';
+    variables.countryOfOrigin = 'JP';
+  } else if (mediaType === 'manhwa') {
+    variables.type = 'MANGA';
+    variables.countryOfOrigin = 'KR';
+  } else if (mediaType === 'manhua') {
+    variables.type = 'MANGA';
+    variables.countryOfOrigin = 'CN';
+  } else if (mediaType === 'novel' || mediaType === 'webnovel') {
+    variables.type = 'MANGA';
+    variables.format = 'NOVEL';
+  } else {
+    variables.type = 'MANGA';
+  }
+
+  const r = await fetchWithTimeout(
+    'https://graphql.anilist.co',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': DEFAULT_HEADERS['User-Agent'],
+      },
+      body: JSON.stringify({ query: ANILIST_POPULAR_QUERY, variables }),
+    },
+    6500
+  );
+  if (!r.ok) return [];
+  const data = await r.json();
+  const list = Array.isArray(data?.data?.Page?.media) ? data.data.Page.media : [];
+  return list
+    .map((m: any) => {
+      const mapped = mapAniListMedia(m);
+      if (!mapped.coverUrl) return null;
+      return {
+        id: `anilist-${mediaType}-${m?.id ?? mapped.title}`,
+        title: mapped.title,
+        mediaType,
+        coverUrl: mapped.coverUrl,
+        sourceProvider: 'AniList',
+        releaseYear: mapped.releaseYear,
+        rating: mapped.externalScore,
+        creator: mapped.creator,
+        tags: mapped.tags.slice(0, 4),
+      } satisfies ShowcaseEntry;
+    })
+    .filter((entry: ShowcaseEntry | null): entry is ShowcaseEntry => Boolean(entry));
+}
+
+async function fetchSteamShowcase(): Promise<ShowcaseEntry[]> {
+  const seen = new Set<number>();
+  const out: ShowcaseEntry[] = [];
+
+  const pushGame = (
+    appId: number,
+    rawTitle: string,
+    headerFallback?: string,
+    rating: number | null = null,
+    provider = 'Steam'
+  ) => {
+    if (!Number.isFinite(appId) || appId <= 0 || seen.has(appId)) return;
+    const title = cleanText(rawTitle || '', 120);
+    if (
+      !title ||
+      /\b(steam deck|steam frame|steam controller|steam machine|valve index|bundle|soundtrack|dlc|season pass|expansion pass|pack|edition upgrade|demo|playtest|dedicated server)\b/i.test(
+        title
+      )
+    ) {
+      return;
+    }
+    seen.add(appId);
+    const portraitUrl = safeHttpUrl(
+      `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/library_600x900.jpg`
+    );
+    const fallbackUrl = safeHttpUrl(
+      headerFallback || `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/header.jpg`
+    );
+    if (!portraitUrl && !fallbackUrl) return;
+    out.push({
+      id: `steam-${appId}`,
+      title,
+      mediaType: 'game',
+      coverUrl: portraitUrl || fallbackUrl,
+      fallbackCoverUrl: fallbackUrl || undefined,
+      sourceProvider: provider,
+      releaseYear: null,
+      rating,
+      creator: '',
+      tags: ['Game'],
+    });
+  };
+
+  const cheapSharkPage = Math.floor(Math.random() * 3);
+  const [steamRes, cheapRes] = await Promise.allSettled([
+    fetchWithTimeout(
+      'https://store.steampowered.com/api/featuredcategories/?cc=US&l=english',
+      { headers: { Accept: 'application/json' } },
+      10_000
+    ),
+    fetchWithTimeout(
+      `https://www.cheapshark.com/api/1.0/deals?pageSize=24&pageNumber=${cheapSharkPage}&sortBy=Metacritic&metacritic=80`,
+      { headers: { Accept: 'application/json', 'User-Agent': DEFAULT_HEADERS['User-Agent'] } },
+      10_000
+    ),
+  ]);
+
+  if (steamRes.status === 'fulfilled' && steamRes.value.ok) {
+    try {
+      const data = await steamRes.value.json();
+      const buckets = [
+        ...(Array.isArray(data?.specials?.items) ? data.specials.items : []),
+        ...(Array.isArray(data?.top_sellers?.items) ? data.top_sellers.items : []),
+      ];
+      for (const item of buckets) {
+        if (item?.type !== undefined && Number(item.type) !== 0) continue;
+        pushGame(
+          Number(item?.id),
+          item?.name || '',
+          item?.large_capsule_image || item?.header_image,
+          null,
+          'Steam'
+        );
+      }
+    } catch {
+      // Ignore malformed Steam payload; CheapShark fills below
+    }
+  }
+
+  if (cheapRes.status === 'fulfilled' && cheapRes.value.ok) {
+    try {
+      const deals = await cheapRes.value.json();
+      if (Array.isArray(deals)) {
+        for (const d of deals) {
+          const appId = Number(d?.steamAppID);
+          const metaNum = Number(d?.metacriticScore);
+          const rating =
+            Number.isFinite(metaNum) && metaNum > 0
+              ? Math.round((metaNum / 10) * 10) / 10
+              : null;
+          pushGame(appId, d?.title || '', d?.thumb, rating, 'Steam');
+        }
+      }
+    } catch {
+      // Ignore malformed CheapShark payload
+    }
+  }
+
+  return shuffleEntries(out).slice(0, 24);
+}
+
+async function fetchWebcomicShowcase(): Promise<ShowcaseEntry[]> {
+  // Use AniList KR page 2–4 so webcomics have distinct titles from manhwa AND fast, reliable s4.anilist.co covers
+  const variables = {
+    type: 'MANGA',
+    countryOfOrigin: 'KR',
+    perPage: 16,
+    page: Math.floor(Math.random() * 3) + 2,
+  };
+  const r = await fetchWithTimeout(
+    'https://graphql.anilist.co',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': DEFAULT_HEADERS['User-Agent'],
+      },
+      body: JSON.stringify({ query: ANILIST_POPULAR_QUERY, variables }),
+    },
+    8000
+  );
+  if (r.ok) {
+    const data = await r.json();
+    const list = Array.isArray(data?.data?.Page?.media) ? data.data.Page.media : [];
+    const mapped = list
+      .map((m: any) => {
+        const entry = mapAniListMedia(m);
+        if (!entry.coverUrl) return null;
+        return {
+          id: `anilist-webcomic-${m?.id ?? entry.title}`,
+          title: entry.title,
+          mediaType: 'webcomic' as MediaType,
+          coverUrl: entry.coverUrl,
+          sourceProvider: 'AniList',
+          releaseYear: entry.releaseYear,
+          rating: entry.externalScore,
+          creator: entry.creator,
+          tags: entry.tags.slice(0, 4),
+        } satisfies ShowcaseEntry;
+      })
+      .filter((entry: ShowcaseEntry | null): entry is ShowcaseEntry => Boolean(entry));
+    if (mapped.length > 0) return mapped;
+  }
+
+  // Secondary fallback via MangaDex
+  const url = new URL('https://api.mangadex.org/manga');
+  url.searchParams.set('limit', '14');
+  url.searchParams.append('includes[]', 'cover_art');
+  url.searchParams.append('includes[]', 'author');
+  url.searchParams.append('contentRating[]', 'safe');
+  url.searchParams.append('originalLanguage[]', 'ko');
+  url.searchParams.set('order[followedCount]', 'desc');
+  const md = await fetchWithTimeout(
+    url.toString(),
+    { headers: { Accept: 'application/json', 'User-Agent': DEFAULT_HEADERS['User-Agent'] } },
+    6500
+  );
+  if (!md.ok) return [];
+  const data = await md.json();
+  const list = Array.isArray(data?.data) ? data.data : [];
+  return list
+    .map((item: any) => {
+      const m = mapMangaDexItem(item);
+      if (!m || !m.coverUrl) return null;
+      return {
+        id: `mangadex-webcomic-${item?.id ?? m.title}`,
+        title: m.title,
+        mediaType: 'webcomic' as MediaType,
+        coverUrl: m.coverUrl,
+        sourceProvider: 'MangaDex',
+        releaseYear: m.releaseYear,
+        rating: m.externalScore,
+        creator: m.creator,
+        tags: m.tags.slice(0, 4),
+      } satisfies ShowcaseEntry;
+    })
+    .filter((entry: ShowcaseEntry | null): entry is ShowcaseEntry => Boolean(entry));
+}
+
+async function fetchOpenLibraryNovelShowcase(): Promise<ShowcaseEntry[]> {
+  const subjects = ['fantasy', 'science_fiction', 'mystery_and_detective_stories'];
+  const picked = subjects[Math.floor(Math.random() * subjects.length)];
+  const r = await fetchWithTimeout(
+    `https://openlibrary.org/subjects/${picked}.json?limit=14`,
+    { headers: { Accept: 'application/json', 'User-Agent': DEFAULT_HEADERS['User-Agent'] } },
+    6500
+  );
+  if (!r.ok) return [];
+  const data = await r.json();
+  const works = Array.isArray(data?.works) ? data.works : [];
+  return works
+    .map((w: any) => {
+      const coverId = Number(w?.cover_id);
+      if (!Number.isFinite(coverId) || coverId <= 0) return null;
+      const title = cleanText(w?.title || '', 120);
+      if (!title) return null;
+      const author = cleanText(w?.authors?.[0]?.name || '', 80);
+      return {
+        id: `openlib-${w?.key ?? title}`,
+        title,
+        mediaType: 'novel' as MediaType,
+        coverUrl: `https://covers.openlibrary.org/b/id/${coverId}-L.jpg`,
+        sourceProvider: 'Open Library',
+        releaseYear: typeof w?.first_publish_year === 'number' ? w.first_publish_year : null,
+        rating: null,
+        creator: author,
+        tags: Array.isArray(w?.subject) ? sanitizeTags(w.subject).slice(0, 3) : ['Novel'],
+      } satisfies ShowcaseEntry;
+    })
+    .filter((entry: ShowcaseEntry | null): entry is ShowcaseEntry => Boolean(entry));
+}
+
+const SHOWCASE_CACHE_TTL_MS = 15 * 60_000;
+let showcaseCache: { fetchedAt: number; byType: Record<MediaType, ShowcaseEntry[]> } | null = null;
+let showcaseInflight: Promise<Record<MediaType, ShowcaseEntry[]>> | null = null;
+
+async function buildShowcasePool(): Promise<Record<MediaType, ShowcaseEntry[]>> {
+  const [anime, manhwa, manhua, manga, webcomic, wuxiaWebnovel, aniWebnovel, novel, game] =
+    await Promise.all([
+      fetchAniListShowcase('anime', 16).catch(() => []),
+      fetchAniListShowcase('manhwa', 16).catch(() => []),
+      fetchAniListShowcase('manhua', 16).catch(() => []),
+      fetchAniListShowcase('manga', 16).catch(() => []),
+      fetchWebcomicShowcase().catch(() => []),
+      searchWuxiaworld('fantasy', 10)
+        .then((list) =>
+          list
+            .filter((item) => Boolean(item.coverUrl))
+            .map((item, idx) => ({
+              id: `wuxia-${idx}-${item.title}`,
+              title: item.title,
+              mediaType: 'webnovel' as MediaType,
+              coverUrl: item.coverUrl,
+              sourceProvider: 'Wuxiaworld',
+              releaseYear: item.releaseYear,
+              rating: item.externalScore,
+              creator: item.creator,
+              tags: item.tags.slice(0, 4),
+            }))
+        )
+        .catch(() => []),
+      fetchAniListShowcase('webnovel', 12).catch(() => []),
+      fetchOpenLibraryNovelShowcase().catch(() => []),
+      fetchSteamShowcase().catch(() => []),
+    ]);
+
+  const seenWebnovel = new Set<string>();
+  const webnovel: ShowcaseEntry[] = [];
+  for (const item of [...wuxiaWebnovel, ...aniWebnovel]) {
+    const key = normalizeTitleKey(item.title);
+    if (!key || seenWebnovel.has(key)) continue;
+    seenWebnovel.add(key);
+    webnovel.push(item);
+  }
+
+  return {
+    anime,
+    manhwa,
+    manhua,
+    manga,
+    webcomic: webcomic.length > 0 ? webcomic : manhwa.slice(0, 8).map((x) => ({ ...x, mediaType: 'webcomic' as MediaType })),
+    webnovel,
+    novel: novel.length > 0 ? novel : aniWebnovel.slice(0, 8).map((x) => ({ ...x, mediaType: 'novel' as MediaType })),
+    game,
+  };
+}
+
+app.get('/api/metadata/showcase', async (req, res) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkRateLimit(ip, 60)) {
+    res.status(429).json({ error: 'Too many showcase requests. Please wait a moment.' });
+    return;
+  }
+
+  const rawType = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : 'all';
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+  const filterType: MediaType | 'all' =
+    rawType !== 'all' && VALID_MEDIA_TYPES.has(rawType as MediaType)
+      ? (rawType as MediaType)
+      : 'all';
+
+  try {
+    const now = Date.now();
+    let pool: Record<MediaType, ShowcaseEntry[]>;
+    if (!forceRefresh && showcaseCache && now - showcaseCache.fetchedAt < SHOWCASE_CACHE_TTL_MS) {
+      pool = { ...showcaseCache.byType };
+      // Never leave games or any category stuck empty if an earlier fetch had a transient timeout
+      if (pool.game.length === 0) {
+        const refilledGames = await fetchSteamShowcase().catch(() => []);
+        if (refilledGames.length > 0) {
+          pool.game = refilledGames;
+          showcaseCache = { fetchedAt: showcaseCache.fetchedAt, byType: pool };
+        }
+      }
+    } else {
+      if (!showcaseInflight) {
+        showcaseInflight = buildShowcasePool()
+          .then((result) => {
+            const populatedCount = Object.values(result).filter((arr) => arr.length > 0).length;
+            if (populatedCount > 0) {
+              showcaseCache = { fetchedAt: Date.now(), byType: result };
+            }
+            return result;
+          })
+          .finally(() => {
+            showcaseInflight = null;
+          });
+      }
+      pool = await showcaseInflight;
+    }
+
+    const randomizedByType = Object.fromEntries(
+      (Object.keys(pool) as MediaType[]).map((t) => [t, shuffleEntries(pool[t])])
+    ) as Record<MediaType, ShowcaseEntry[]>;
+
+    const items =
+      filterType === 'all'
+        ? shuffleEntries(Object.values(randomizedByType).flat())
+        : randomizedByType[filterType];
+
+    res.json({
+      items: items.slice(0, 48),
+      byType: randomizedByType,
+    });
+  } catch (err) {
+    console.error('Showcase error:', err);
+    res.json({
+      items: [],
+      byType: {
+        anime: [],
+        manga: [],
+        manhwa: [],
+        manhua: [],
+        webcomic: [],
+        webnovel: [],
+        novel: [],
+        game: [],
+      },
+    });
   }
 });
 

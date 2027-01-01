@@ -125,7 +125,7 @@ export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
     rating: 8.1,
     releaseYear: 2021,
     creator: 'K. Taniguchi',
-    coverUrl: '',
+    coverUrl: '/src/assets/images/cover_manga_alley.jpg',
     sourceUrl: '',
     sourceProvider: 'Sample Vault',
     synopsis: 'Typesetters and illustrators fight to keep an independent anthology alive in 1980s Osaka.',

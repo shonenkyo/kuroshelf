@@ -110,3 +110,127 @@
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--ks-text-muted) 48%, transparent);
 }
+
+/* Right-sliding showcase animations (images slide smoothly toward the right) */
+@keyframes ks-slide-in-right {
+  0% {
+    transform: translate3d(-100%, 0, 0) scale(1.04);
+    opacity: 0.4;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ks-slide-out-right {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(100%, 0, 0) scale(1.02);
+    opacity: 0.25;
+  }
+}
+
+@keyframes ks-slide-in-left {
+  0% {
+    transform: translate3d(100%, 0, 0) scale(1.04);
+    opacity: 0.4;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ks-slide-out-left {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-100%, 0, 0) scale(1.02);
+    opacity: 0.25;
+  }
+}
+
+@keyframes ks-caption-slide-right {
+  0% {
+    transform: translate3d(-18px, 0, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes ks-ken-burns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.08) translate3d(1.5%, -1%, 0);
+  }
+}
+
+@keyframes ks-slide-progress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.ks-slide-in-right {
+  animation: ks-slide-in-right 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ks-slide-out-right {
+  animation: ks-slide-out-right 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ks-slide-in-left {
+  animation: ks-slide-in-left 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ks-slide-out-left {
+  animation: ks-slide-out-left 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ks-caption-slide-right {
+  animation: ks-caption-slide-right 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ks-ken-burns {
+  animation: ks-ken-burns 7s ease-out forwards;
+}
+
+.ks-slide-progress-bar {
+  transform-origin: left center;
+  animation: ks-slide-progress var(--ks-slide-duration, 3800ms) linear forwards;
+}
+
+.ks-slider-paused .ks-slide-progress-bar,
+.ks-slider-paused .ks-ken-burns {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ks-slide-in-right,
+  .ks-slide-out-right,
+  .ks-slide-in-left,
+  .ks-slide-out-left,
+  .ks-caption-slide-right,
+  .ks-ken-burns,
+  .ks-slide-progress-bar {
+    animation: none !important;
+  }
+}

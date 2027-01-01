@@ -104,6 +104,20 @@ export interface RecommendationResult extends MetadataSearchResult {
   reason: string;
 }
 
+export interface ShowcaseItem {
+  id: string;
+  title: string;
+  mediaType: MediaType;
+  coverUrl: string;
+  fallbackCoverUrl?: string;
+  sourceProvider: string;
+  releaseYear?: number | null;
+  rating?: number | null;
+  creator?: string;
+  tags?: string[];
+  isLocal?: boolean;
+}
+
 export const MEDIA_TYPES: { key: MediaType; label: string; plural: string; defaultUnit: ProgressUnit }[] = [
   { key: 'manhwa', label: 'Manhwa', plural: 'Manhwa', defaultUnit: 'chapters' },
   { key: 'manhua', label: 'Manhua', plural: 'Manhua', defaultUnit: 'chapters' },

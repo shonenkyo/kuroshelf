@@ -4,9 +4,11 @@ import { getMediaTypeLabel, type MediaType } from '../types/media';
 
 interface CoverImageProps {
   src: string;
+  fallbackSrc?: string;
   alt: string;
   mediaType: MediaType;
   className?: string;
+  loading?: 'lazy' | 'eager';
 }
 
 const FALLBACK_STYLES: Record<MediaType, string> = {
@@ -40,12 +42,30 @@ function renderIcon(type: MediaType) {
   }
 }
 
-export const CoverImage: React.FC<CoverImageProps> = ({ src, alt, mediaType, className = '' }) => {
-  const [failed, setFailed] = useState(false);
+export const CoverImage: React.FC<CoverImageProps> = ({
+  src,
+  fallbackSrc,
+  alt,
+  mediaType,
+  className = '',
+  loading = 'lazy',
+}) => {
+  const [stage, setStage] = useState<'primary' | 'fallback' | 'empty'>('primary');
 
-  const showFallback = !src || failed;
+  React.useEffect(() => {
+    setStage('primary');
+  }, [src, fallbackSrc]);
 
-  if (showFallback) {
+  const activeSrc =
+    stage === 'primary'
+      ? src || fallbackSrc || ''
+      : stage === 'fallback'
+        ? fallbackSrc && fallbackSrc !== src
+          ? fallbackSrc
+          : ''
+        : '';
+
+  if (!activeSrc) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br ${FALLBACK_STYLES[mediaType]} select-none px-3 text-center ${className}`}
@@ -61,11 +81,17 @@ export const CoverImage: React.FC<CoverImageProps> = ({ src, alt, mediaType, cla
 
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
       referrerPolicy="no-referrer"
-      loading="lazy"
-      onError={() => setFailed(true)}
+      loading={loading}
+      onError={() => {
+        if (stage === 'primary' && fallbackSrc && fallbackSrc !== activeSrc) {
+          setStage('fallback');
+        } else {
+          setStage('empty');
+        }
+      }}
       className={`object-cover ${className}`}
     />
   );
