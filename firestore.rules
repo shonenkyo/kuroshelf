@@ -1,0 +1,199 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Reusable Hardened Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isSafeOptionalUrl(val) {
+      return val is string && val.size() <= 500 && (val == '' || val.matches('^https?://.*'));
+    }
+
+    function isSafeCoverUrl(val) {
+      return val is string && val.size() <= 500 && (
+        val == '' ||
+        val.matches('^https?://.*') ||
+        val.matches('^/src/assets/images/.*')
+      );
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'photoURL', 'themePreference', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'photoURL', 'themePreference', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && isSafeOptionalUrl(data.photoURL)
+        && data.themePreference in ['dark', 'light']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'description', 'colorKey', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'description', 'colorKey', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.description is string && data.description.size() <= 200
+        && data.colorKey in ['blue', 'emerald', 'amber', 'rose', 'slate', 'indigo', 'cyan']
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'altTitle', 'mediaType', 'status',
+          'progressCurrent', 'progressTotal', 'progressUnit',
+          'volumeCurrent', 'volumeTotal', 'rating', 'releaseYear',
+          'creator', 'coverUrl', 'sourceUrl', 'sourceProvider',
+          'synopsis', 'notes', 'tags', 'categoryIds', 'isFavorite',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'altTitle', 'mediaType', 'status',
+          'progressCurrent', 'progressTotal', 'progressUnit',
+          'volumeCurrent', 'volumeTotal', 'rating', 'releaseYear',
+          'creator', 'coverUrl', 'sourceUrl', 'sourceProvider',
+          'synopsis', 'notes', 'tags', 'categoryIds', 'isFavorite',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.altTitle is string && data.altTitle.size() <= 200
+        && data.mediaType in ['anime', 'manga', 'manhwa', 'manhua', 'webcomic', 'webnovel', 'novel', 'game']
+        && data.status in ['consuming', 'planned', 'completed', 'on_hold', 'dropped']
+        && data.progressCurrent is number && data.progressCurrent >= 0 && data.progressCurrent <= 100000
+        && (data.progressTotal == null || (data.progressTotal is number && data.progressTotal >= 0 && data.progressTotal <= 100000))
+        && data.progressUnit in ['chapters', 'episodes', 'hours', 'volumes', 'pages']
+        && (data.volumeCurrent == null || (data.volumeCurrent is number && data.volumeCurrent >= 0 && data.volumeCurrent <= 10000))
+        && (data.volumeTotal == null || (data.volumeTotal is number && data.volumeTotal >= 0 && data.volumeTotal <= 10000))
+        && (data.rating == null || (data.rating is number && data.rating >= 0 && data.rating <= 10))
+        && (data.releaseYear == null || (data.releaseYear is number && data.releaseYear >= 1900 && data.releaseYear <= 2100))
+        && data.creator is string && data.creator.size() <= 120
+        && isSafeCoverUrl(data.coverUrl)
+        && isSafeOptionalUrl(data.sourceUrl)
+        && data.sourceProvider is string && data.sourceProvider.size() <= 60
+        && data.synopsis is string && data.synopsis.size() <= 2000
+        && data.notes is string && data.notes.size() <= 3000
+        && data.tags is list && data.tags.size() <= 15
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 32))
+        && data.categoryIds is list && data.categoryIds.size() <= 10
+        && (data.categoryIds.size() == 0 || (data.categoryIds[0] is string && isValidId(data.categoryIds[0])))
+        && data.isFavorite is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Users Collection (PII strictly owner-only) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'themePreference', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // ---- Custom Categories Subcollection ----
+      match /categories/{categoryId} {
+        allow get: if isValidId(userId) && isValidId(categoryId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(categoryId)
+          && isOwner(userId)
+          && isValidCategory(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(categoryId)
+          && isOwner(userId)
+          && isValidCategory(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'colorKey', 'sortOrder', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(categoryId)
+          && isOwner(userId)
+          && parentUserExists(userId);
+      }
+
+      // ---- Media Library Items Subcollection ----
+      match /items/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(itemId)
+          && isOwner(userId)
+          && isValidMediaItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(itemId)
+          && isOwner(userId)
+          && isValidMediaItem(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            // Action: Quick progress / status update
+            incoming().diff(existing()).affectedKeys().hasOnly(['progressCurrent', 'volumeCurrent', 'status', 'updatedAt']) ||
+            // Action: Toggle favorite
+            incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt']) ||
+            // Action: Tag or category organization
+            incoming().diff(existing()).affectedKeys().hasOnly(['tags', 'categoryIds', 'updatedAt']) ||
+            // Action: Full metadata & details edit
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'altTitle', 'mediaType', 'status',
+              'progressCurrent', 'progressTotal', 'progressUnit',
+              'volumeCurrent', 'volumeTotal', 'rating', 'releaseYear',
+              'creator', 'coverUrl', 'sourceUrl', 'sourceProvider',
+              'synopsis', 'notes', 'tags', 'categoryIds', 'isFavorite',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId) && isValidId(itemId)
+          && isOwner(userId)
+          && parentUserExists(userId);
+      }
+    }
+  }
+}

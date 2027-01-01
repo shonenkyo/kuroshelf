@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile and UI preferences for KuroShelf.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name shown in the sidebar."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Avatar URL."
+        },
+        "themePreference": {
+          "type": "string",
+          "enum": ["dark", "light"],
+          "description": "Selected UI theme."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": ["ownerId", "displayName", "photoURL", "themePreference", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "User-defined custom collection shelf for grouping media items.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "colorKey": {
+          "type": "string",
+          "enum": ["blue", "emerald", "amber", "rose", "slate", "indigo", "cyan"]
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "description", "colorKey", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Tracked media entry across anime, manga, manhwa, manhua, webcomics, webnovels, novels, and games.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "altTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["anime", "manga", "manhwa", "manhua", "webcomic", "webnovel", "novel", "game"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["consuming", "planned", "completed", "on_hold", "dropped"]
+        },
+        "progressCurrent": {
+          "type": "number"
+        },
+        "progressTotal": {
+          "type": ["number", "null"]
+        },
+        "progressUnit": {
+          "type": "string",
+          "enum": ["chapters", "episodes", "hours", "volumes", "pages"]
+        },
+        "volumeCurrent": {
+          "type": ["number", "null"]
+        },
+        "volumeTotal": {
+          "type": ["number", "null"]
+        },
+        "rating": {
+          "type": ["number", "null"]
+        },
+        "releaseYear": {
+          "type": ["number", "null"]
+        },
+        "creator": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sourceProvider": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "synopsis": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 15
+        },
+        "categoryIds": {
+          "type": "array",
+          "maxItems": 10
+        },
+        "isFavorite": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "altTitle",
+        "mediaType",
+        "status",
+        "progressCurrent",
+        "progressTotal",
+        "progressUnit",
+        "volumeCurrent",
+        "volumeTotal",
+        "rating",
+        "releaseYear",
+        "creator",
+        "coverUrl",
+        "sourceUrl",
+        "sourceProvider",
+        "synopsis",
+        "notes",
+        "tags",
+        "categoryIds",
+        "isFavorite",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Owner-only profile and theme preference document."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "Category" },
+      "description": "Owner-only custom shelves/categories."
+    },
+    "/users/{userId}/items/{itemId}": {
+      "schema": { "$ref": "MediaItem" },
+      "description": "Owner-only tracked media entries across all media formats."
+    }
+  }
+}

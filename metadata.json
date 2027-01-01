@@ -1,0 +1,6 @@
+{
+  "name": "KuroShelf",
+  "description": "Personal desktop-ready media library for tracking manhua, manhwa, manga, anime, novels, and games with custom tags, collections, progress tracking, manual entry, and web metadata lookup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

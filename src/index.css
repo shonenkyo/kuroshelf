@@ -1,0 +1,112 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Dynamic Theme Tokens (updated live by applyThemeToDocument) */
+    --ks-bg: #0e1116;
+    --ks-sidebar: #11151c;
+    --ks-surface: #151921;
+    --ks-elevated: #1c222d;
+    --ks-border: #232a36;
+    --ks-text: #e8ebf0;
+    --ks-text-muted: #8b96a8;
+    --ks-accent: #3b82f6;
+    --ks-accent-hover: #2563eb;
+    --ks-accent-text: #ffffff;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: var(--ks-bg);
+    color: var(--ks-text);
+  }
+
+  body {
+    background-color: var(--ks-bg);
+    color: var(--ks-text);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Semantic theme utility helpers */
+.ks-bg {
+  background-color: var(--ks-bg);
+}
+
+.ks-sidebar {
+  background-color: var(--ks-sidebar);
+}
+
+.ks-surface {
+  background-color: var(--ks-surface);
+}
+
+.ks-elevated {
+  background-color: var(--ks-elevated);
+}
+
+.ks-border {
+  border-color: var(--ks-border);
+}
+
+.ks-text {
+  color: var(--ks-text);
+}
+
+.ks-muted {
+  color: var(--ks-text-muted);
+}
+
+.ks-accent-bg {
+  background-color: var(--ks-accent);
+  color: var(--ks-accent-text);
+}
+
+.ks-accent-bg:hover {
+  background-color: var(--ks-accent-hover);
+}
+
+.ks-accent-text {
+  color: var(--ks-accent);
+}
+
+.ks-accent-border {
+  border-color: var(--ks-accent);
+}
+
+/* Custom sleek desktop scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ks-text-muted) 28%, transparent);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ks-text-muted) 48%, transparent);
+}
