@@ -9,6 +9,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
 const isProd = process.env.NODE_ENV === 'production';
 
 type MediaType = 'anime' | 'manga' | 'manhwa' | 'manhua' | 'webcomic' | 'webnovel' | 'novel' | 'game';
@@ -2034,7 +2035,9 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname);
+    const distPath = process.env.DIST_DIR
+      ? path.resolve(process.env.DIST_DIR)
+      : path.resolve(__dirname);
     app.use((req, res, next) => {
       if (req.path === '/server.mjs' || req.path.endsWith('.map')) {
         res.status(404).end();
@@ -2048,8 +2051,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`KuroShelf server listening on http://0.0.0.0:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`KuroShelf server listening on http://${HOST}:${PORT}`);
   });
 }
 

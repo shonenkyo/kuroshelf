@@ -152,10 +152,10 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
             </div>
             <div id="desktop">
               <h2 className="font-display text-sm font-semibold ks-text">
-                Installable on Windows
+                Download from GitHub
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed ks-muted">
-                Pin KuroShelf to your Start Menu and Taskbar as a standalone desktop app with offline caching.
+                Grab the Windows installer (.exe) or portable build directly from GitHub Releases with Start Menu and Desktop shortcuts.
               </p>
             </div>
           </div>

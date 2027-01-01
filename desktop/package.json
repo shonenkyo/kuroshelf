@@ -1,0 +1,68 @@
+{
+  "name": "kuroshelf-desktop",
+  "productName": "KuroShelf",
+  "version": "1.0.0",
+  "description": "KuroShelf Windows desktop app — personal media library for manhwa, manhua, manga, webcomics, webnovels, novels, anime, and games.",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^35.2.1",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.kuroshelf.desktop",
+    "productName": "KuroShelf",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "app-dist",
+        "to": "app-dist",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "../public/pwa-512x512.png",
+      "artifactName": "KuroShelf-${version}-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "KuroShelf",
+      "uninstallDisplayName": "KuroShelf",
+      "artifactName": "KuroShelf-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "KuroShelf-Portable-${version}.${ext}"
+    }
+  }
+}

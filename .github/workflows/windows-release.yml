@@ -1,0 +1,86 @@
+name: Build Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+      create_release:
+        description: 'Publish as a GitHub Release'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web app dependencies
+        run: npm install
+
+      - name: Build KuroShelf frontend
+        run: npx vite build
+
+      - name: Prepare self-contained desktop bundle
+        shell: pwsh
+        run: |
+          if (Test-Path desktop/app-dist) { Remove-Item -Recurse -Force desktop/app-dist }
+          Copy-Item -Recurse dist desktop/app-dist
+          npx esbuild server.ts --bundle --platform=node --format=esm --external:vite --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" --outfile=desktop/app-dist/server.mjs
+
+      - name: Set desktop package version from tag
+        shell: pwsh
+        run: |
+          $rawTag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.version }}" } else { "${{ github.ref_name }}" }
+          $ver = $rawTag.TrimStart('v')
+          if (-not ($ver -match '^\d+\.\d+\.\d+')) { $ver = '1.0.0' }
+          npm --prefix desktop version $ver --no-git-tag-version --allow-same-version
+          echo "RELEASE_TAG=$rawTag" >> $env:GITHUB_ENV
+          echo "RELEASE_VERSION=$ver" >> $env:GITHUB_ENV
+
+      - name: Install Electron packager dependencies
+        run: npm --prefix desktop install
+
+      - name: Build Windows installer (.exe) and portable app
+        run: npm --prefix desktop run build:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: KuroShelf-Windows-${{ env.RELEASE_VERSION }}
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.blockmap
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || github.event.inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: KuroShelf ${{ env.RELEASE_TAG }} (Windows)
+          generate_release_notes: true
+          body: |
+            ### Windows Installation
+            - **Installer (recommended):** Download **`KuroShelf-Setup-${{ env.RELEASE_VERSION }}.exe`** and run it to install KuroShelf with Desktop and Start Menu shortcuts.
+            - **Portable (no install):** Download **`KuroShelf-Portable-${{ env.RELEASE_VERSION }}.exe`** and run it directly.
+          files: |
+            desktop/release/KuroShelf-Setup-*.exe
+            desktop/release/KuroShelf-Portable-*.exe
