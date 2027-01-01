@@ -33,6 +33,11 @@ export default defineConfig(() => {
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },
+    build: {
+      target: 'es2022',
+      sourcemap: false,
+      cssCodeSplit: true,
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {

@@ -1,5 +1,3 @@
-import type { Timestamp } from 'firebase/firestore';
-
 export type MediaType = 'anime' | 'manga' | 'manhwa' | 'manhua' | 'webcomic' | 'webnovel' | 'novel' | 'game';
 export type MediaStatus = 'consuming' | 'planned' | 'completed' | 'on_hold' | 'dropped';
 export type ProgressUnit = 'chapters' | 'episodes' | 'hours' | 'volumes' | 'pages';
@@ -26,29 +24,18 @@ export const LIMITS = {
   YEAR_MAX: 2100,
 } as const;
 
-export interface UserProfile {
-  ownerId: string;
-  displayName: string;
-  photoURL: string;
-  themePreference: ThemePreference;
-  createdAt: Timestamp;
-  updatedAt: Timestamp;
-}
-
 export interface Category {
   id: string;
-  ownerId: string;
   name: string;
   description: string;
   colorKey: CategoryColorKey;
   sortOrder: number;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: number | null;
+  updatedAt: number | null;
 }
 
 export interface MediaItem {
   id: string;
-  ownerId: string;
   title: string;
   altTitle: string;
   mediaType: MediaType;
@@ -69,8 +56,8 @@ export interface MediaItem {
   tags: string[];
   categoryIds: string[];
   isFavorite: boolean;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: number | null;
+  updatedAt: number | null;
 }
 
 export interface MediaItemDraft {

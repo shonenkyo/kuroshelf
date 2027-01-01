@@ -1,19 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  Timestamp,
-  updateDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -25,8 +10,6 @@ import {
   LayoutGrid,
   Library,
   List,
-  LogIn,
-  LogOut,
   Menu,
   Moon,
   Palette,
@@ -43,9 +26,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
-  clearLocalItems,
   loadLocalCategories,
   loadLocalItems,
   makeLocalId,
@@ -77,18 +58,23 @@ import {
   type MetadataSearchResult,
   type ThemePreference,
 } from '../types/media';
-import { CategoryModal } from './CategoryModal';
-import { DetailDrawer } from './DetailDrawer';
 import { PWAInstallButton } from './PWAInstallButton';
 import { UpdateSidebarControl, UpdateToast, useDesktopAutoUpdate } from './UpdateBanner';
-import { SearchSection } from './SearchSection';
-import { StatsView } from './StatsView';
 import { TitleCard } from './TitleCard';
-import { TitleModal } from './TitleModal';
 import { TitleTableRow } from './TitleTableRow';
-import { ReadWatchSection } from './ReadWatchSection';
-import { RecommendationsSection } from './RecommendationsSection';
-import { WebnovelDirectoriesPanel } from './WebnovelDirectoriesPanel';
+
+const CategoryModal = lazy(() => import('./CategoryModal').then((m) => ({ default: m.CategoryModal })));
+const DetailDrawer = lazy(() => import('./DetailDrawer').then((m) => ({ default: m.DetailDrawer })));
+const SearchSection = lazy(() => import('./SearchSection').then((m) => ({ default: m.SearchSection })));
+const StatsView = lazy(() => import('./StatsView').then((m) => ({ default: m.StatsView })));
+const TitleModal = lazy(() => import('./TitleModal').then((m) => ({ default: m.TitleModal })));
+const ReadWatchSection = lazy(() => import('./ReadWatchSection').then((m) => ({ default: m.ReadWatchSection })));
+const RecommendationsSection = lazy(() =>
+  import('./RecommendationsSection').then((m) => ({ default: m.RecommendationsSection }))
+);
+const WebnovelDirectoriesPanel = lazy(() =>
+  import('./WebnovelDirectoriesPanel').then((m) => ({ default: m.WebnovelDirectoriesPanel }))
+);
 
 type NavView =
   | { kind: 'all' }
@@ -104,15 +90,11 @@ type NavView =
 type SortKey = 'updated' | 'title' | 'rating' | 'progress' | 'year';
 
 interface LibraryWorkspaceProps {
-  user: User | null;
   theme: ThemePreference;
   activeThemeName: string;
   activeThemeAccent: string;
   onToggleTheme: () => void;
   onOpenThemes: () => void;
-  onSignIn: () => void;
-  signingIn: boolean;
-  onSignOut: () => void;
 }
 
 function getFormatIcon(type: MediaType) {
@@ -136,19 +118,14 @@ function getFormatIcon(type: MediaType) {
 }
 
 export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
-  user,
   theme,
   activeThemeName,
   activeThemeAccent,
   onToggleTheme,
   onOpenThemes,
-  onSignIn,
-  signingIn,
-  onSignOut,
 }) => {
-  const [items, setItems] = useState<MediaItem[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<MediaItem[]>(() => loadLocalItems());
+  const [categories, setCategories] = useState<Category[]>(() => loadLocalCategories());
   const [seeding, setSeeding] = useState(false);
 
   const [navView, setNavView] = useState<NavView>({ kind: 'all' });
@@ -178,113 +155,11 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const desktopUpdate = useDesktopAutoUpdate();
-  const [pendingLocalItems, setPendingLocalItems] = useState<MediaItem[]>([]);
-  const [migratingLocal, setMigratingLocal] = useState(false);
-
-  const uid = user?.uid ?? null;
 
   const flashNotice = (msg: string) => {
     setNotice(msg);
-    window.setTimeout(() => setNotice((curr) => (curr === msg ? null : curr)), 2800);
+    window.setTimeout(() => setNotice((curr) => (curr === msg ? null : curr)), 2400);
   };
-
-  // Load local library immediately when signed out, or subscribe to Firestore when signed in
-  useEffect(() => {
-    if (!uid) {
-      setItems(loadLocalItems());
-      setCategories(loadLocalCategories());
-      setPendingLocalItems([]);
-      setLoading(false);
-      return;
-    }
-
-    setPendingLocalItems(loadLocalItems());
-    setLoading(true);
-    const itemsPath = `users/${uid}/items`;
-    const catsPath = `users/${uid}/categories`;
-
-    const itemsQuery = query(
-      collection(db, 'users', uid, 'items'),
-      where('ownerId', '==', uid),
-      limit(500)
-    );
-    const catsQuery = query(
-      collection(db, 'users', uid, 'categories'),
-      where('ownerId', '==', uid),
-      limit(50)
-    );
-
-    const unsubItems = onSnapshot(
-      itemsQuery,
-      (snap) => {
-        const next: MediaItem[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            ownerId: String(data.ownerId ?? uid),
-            title: String(data.title ?? ''),
-            altTitle: String(data.altTitle ?? ''),
-            mediaType: data.mediaType ?? 'manhwa',
-            status: data.status ?? 'planned',
-            progressCurrent: Number(data.progressCurrent ?? 0),
-            progressTotal: data.progressTotal ?? null,
-            progressUnit: data.progressUnit ?? 'chapters',
-            volumeCurrent: data.volumeCurrent ?? null,
-            volumeTotal: data.volumeTotal ?? null,
-            rating: data.rating ?? null,
-            releaseYear: data.releaseYear ?? null,
-            creator: String(data.creator ?? ''),
-            coverUrl: String(data.coverUrl ?? ''),
-            sourceUrl: String(data.sourceUrl ?? ''),
-            sourceProvider: String(data.sourceProvider ?? 'Manual'),
-            synopsis: String(data.synopsis ?? ''),
-            notes: String(data.notes ?? ''),
-            tags: Array.isArray(data.tags) ? data.tags : [],
-            categoryIds: Array.isArray(data.categoryIds) ? data.categoryIds : [],
-            isFavorite: Boolean(data.isFavorite),
-            createdAt: data.createdAt ?? null,
-            updatedAt: data.updatedAt ?? null,
-          };
-        });
-        setItems(next);
-        setLoading(false);
-      },
-      (error) => {
-        setLoading(false);
-        handleFirestoreError(error, OperationType.LIST, itemsPath);
-      }
-    );
-
-    const unsubCats = onSnapshot(
-      catsQuery,
-      (snap) => {
-        const next: Category[] = snap.docs
-          .map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              ownerId: String(data.ownerId ?? uid),
-              name: String(data.name ?? ''),
-              description: String(data.description ?? ''),
-              colorKey: data.colorKey ?? 'blue',
-              sortOrder: Number(data.sortOrder ?? 0),
-              createdAt: data.createdAt ?? null,
-              updatedAt: data.updatedAt ?? null,
-            };
-          })
-          .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-        setCategories(next);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, catsPath);
-      }
-    );
-
-    return () => {
-      unsubItems();
-      unsubCats();
-    };
-  }, [uid]);
 
   // Keyboard shortcut Ctrl+K or '/' to focus search
   useEffect(() => {
@@ -349,10 +224,10 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
 
   // If user removes the last item from a type category, return cleanly to My Library
   useEffect(() => {
-    if (!loading && navView.kind === 'type' && counts.byType[navView.type] === 0) {
+    if (navView.kind === 'type' && counts.byType[navView.type] === 0) {
       setNavView({ kind: 'all' });
     }
-  }, [loading, navView, counts.byType]);
+  }, [navView, counts.byType]);
 
   // Filtered & sorted list
   const visibleItems = useMemo(() => {
@@ -378,70 +253,37 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
       if (sortBy === 'rating') return (b.rating ?? -1) - (a.rating ?? -1);
       if (sortBy === 'year') return (b.releaseYear ?? 0) - (a.releaseYear ?? 0);
       if (sortBy === 'progress') return getProgressPercent(b) - getProgressPercent(a);
-      const aTime = a.updatedAt?.toMillis() ?? 0;
-      const bTime = b.updatedAt?.toMillis() ?? 0;
-      return bTime - aTime;
+      return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
     });
 
     return list;
   }, [items, navView, statusFilter, activeTag, searchText, sortBy]);
 
-  // CRUD Actions (localStorage when signed out, Firestore when signed in)
+  // Local-only CRUD Actions
   const handleSaveItem = async (draft: MediaItemDraft, existingId?: string) => {
     const allowedCatIds = new Set(categories.map((c) => c.id));
     const clean = sanitizeMediaDraft(draft, allowedCatIds);
     if (!clean.title) throw new Error('Title is required.');
 
-    if (!uid) {
-      const nowTs = Timestamp.fromMillis(Date.now());
-      if (existingId) {
-        const next = items.map((item) =>
-          item.id === existingId ? { ...item, ...clean, updatedAt: nowTs } : item
-        );
-        setItems(next);
-        saveLocalItems(next);
-        flashNotice(`Updated “${clean.title}”`);
-      } else {
-        const created: MediaItem = {
-          id: makeLocalId('item'),
-          ownerId: 'local',
-          ...clean,
-          createdAt: nowTs,
-          updatedAt: nowTs,
-        };
-        const next = [created, ...items];
-        setItems(next);
-        saveLocalItems(next);
-        flashNotice(`Added “${clean.title}”`);
-      }
-      return;
-    }
-
+    const now = Date.now();
     if (existingId) {
-      const path = `users/${uid}/items/${existingId}`;
-      try {
-        await updateDoc(doc(db, 'users', uid, 'items', existingId), {
-          ...clean,
-          updatedAt: serverTimestamp(),
-        });
-        flashNotice(`Updated “${clean.title}”`);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, path);
-      }
+      const next = items.map((item) =>
+        item.id === existingId ? { ...item, ...clean, updatedAt: now } : item
+      );
+      setItems(next);
+      saveLocalItems(next);
+      flashNotice(`Updated “${clean.title}”`);
     } else {
-      const newRef = doc(collection(db, 'users', uid, 'items'));
-      const path = `users/${uid}/items/${newRef.id}`;
-      try {
-        await setDoc(newRef, {
-          ownerId: uid,
-          ...clean,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        flashNotice(`Added “${clean.title}”`);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, path);
-      }
+      const created: MediaItem = {
+        id: makeLocalId('item'),
+        ...clean,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [created, ...items];
+      setItems(next);
+      saveLocalItems(next);
+      flashNotice(`Added “${clean.title}”`);
     }
   };
 
@@ -449,25 +291,12 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
     itemId: string,
     patch: Partial<Pick<MediaItem, 'progressCurrent' | 'volumeCurrent' | 'status' | 'isFavorite' | 'notes' | 'rating'>>
   ) => {
-    if (!uid) {
-      const nowTs = Timestamp.fromMillis(Date.now());
-      const next = items.map((item) =>
-        item.id === itemId ? { ...item, ...patch, updatedAt: nowTs } : item
-      );
-      setItems(next);
-      saveLocalItems(next);
-      return;
-    }
-
-    const path = `users/${uid}/items/${itemId}`;
-    try {
-      await updateDoc(doc(db, 'users', uid, 'items', itemId), {
-        ...patch,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    }
+    const now = Date.now();
+    const next = items.map((item) =>
+      item.id === itemId ? { ...item, ...patch, updatedAt: now } : item
+    );
+    setItems(next);
+    saveLocalItems(next);
   };
 
   const handleStepProgress = (item: MediaItem, delta: number) => {
@@ -483,21 +312,10 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   };
 
   const handleDeleteItem = async (itemId: string) => {
-    if (!uid) {
-      const next = items.filter((item) => item.id !== itemId);
-      setItems(next);
-      saveLocalItems(next);
-      flashNotice('Title removed from library');
-      return;
-    }
-
-    const path = `users/${uid}/items/${itemId}`;
-    try {
-      await deleteDoc(doc(db, 'users', uid, 'items', itemId));
-      flashNotice('Title removed from library');
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
-    }
+    const next = items.filter((item) => item.id !== itemId);
+    setItems(next);
+    saveLocalItems(next);
+    flashNotice('Title removed from library');
   };
 
   const handleSaveCategory = async (data: {
@@ -509,184 +327,67 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
     if (!clean.name) throw new Error('Collection name is required.');
 
     const editing = categoryModalState.editing;
-    if (!uid) {
-      const nowTs = Timestamp.fromMillis(Date.now());
-      if (editing) {
-        const next = categories
-          .map((cat) => (cat.id === editing.id ? { ...cat, ...clean, updatedAt: nowTs } : cat))
-          .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-        setCategories(next);
-        saveLocalCategories(next);
-        flashNotice(`Updated “${clean.name}”`);
-      } else {
-        const created: Category = {
-          id: makeLocalId('cat'),
-          ownerId: 'local',
-          ...clean,
-          sortOrder: categories.length,
-          createdAt: nowTs,
-          updatedAt: nowTs,
-        };
-        const next = [...categories, created].sort(
-          (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
-        );
-        setCategories(next);
-        saveLocalCategories(next);
-        flashNotice(`Created collection “${clean.name}”`);
-      }
-      return;
-    }
-
+    const now = Date.now();
     if (editing) {
-      const path = `users/${uid}/categories/${editing.id}`;
-      try {
-        await updateDoc(doc(db, 'users', uid, 'categories', editing.id), {
-          ...clean,
-          updatedAt: serverTimestamp(),
-        });
-        flashNotice(`Updated “${clean.name}”`);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, path);
-      }
+      const next = categories
+        .map((cat) => (cat.id === editing.id ? { ...cat, ...clean, updatedAt: now } : cat))
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+      setCategories(next);
+      saveLocalCategories(next);
+      flashNotice(`Updated “${clean.name}”`);
     } else {
-      const newRef = doc(collection(db, 'users', uid, 'categories'));
-      const path = `users/${uid}/categories/${newRef.id}`;
-      try {
-        await setDoc(newRef, {
-          ownerId: uid,
-          ...clean,
-          sortOrder: categories.length,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        flashNotice(`Created collection “${clean.name}”`);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, path);
-      }
+      const created: Category = {
+        id: makeLocalId('cat'),
+        ...clean,
+        sortOrder: categories.length,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...categories, created].sort(
+        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+      );
+      setCategories(next);
+      saveLocalCategories(next);
+      flashNotice(`Created collection “${clean.name}”`);
     }
   };
 
   const handleDeleteCategory = async (categoryId: string) => {
-    if (!uid) {
-      const nowTs = Timestamp.fromMillis(Date.now());
-      const nextCats = categories.filter((cat) => cat.id !== categoryId);
-      const nextItems = items.map((item) =>
-        item.categoryIds.includes(categoryId)
-          ? {
-              ...item,
-              categoryIds: item.categoryIds.filter((id) => id !== categoryId),
-              updatedAt: nowTs,
-            }
-          : item
-      );
-      setCategories(nextCats);
-      saveLocalCategories(nextCats);
-      setItems(nextItems);
-      saveLocalItems(nextItems);
-      if (navView.kind === 'category' && navView.categoryId === categoryId) {
-        setNavView({ kind: 'all' });
-      }
-      flashNotice('Collection deleted');
-      return;
-    }
-
-    const path = `users/${uid}/categories/${categoryId}`;
-    try {
-      const batch = writeBatch(db);
-      batch.delete(doc(db, 'users', uid, 'categories', categoryId));
-      for (const item of items) {
-        if (item.categoryIds.includes(categoryId)) {
-          batch.update(doc(db, 'users', uid, 'items', item.id), {
+    const now = Date.now();
+    const nextCats = categories.filter((cat) => cat.id !== categoryId);
+    const nextItems = items.map((item) =>
+      item.categoryIds.includes(categoryId)
+        ? {
+            ...item,
             categoryIds: item.categoryIds.filter((id) => id !== categoryId),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-      await batch.commit();
-      if (navView.kind === 'category' && navView.categoryId === categoryId) {
-        setNavView({ kind: 'all' });
-      }
-      flashNotice('Collection deleted');
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+            updatedAt: now,
+          }
+        : item
+    );
+    setCategories(nextCats);
+    saveLocalCategories(nextCats);
+    setItems(nextItems);
+    saveLocalItems(nextItems);
+    if (navView.kind === 'category' && navView.categoryId === categoryId) {
+      setNavView({ kind: 'all' });
     }
-  };
-
-  const handleMigrateLocalToCloud = async () => {
-    if (!uid || pendingLocalItems.length === 0) return;
-    setMigratingLocal(true);
-    try {
-      const existingTitles = new Set(items.map((i) => i.title.trim().toLowerCase()));
-      const toUpload = pendingLocalItems
-        .filter((i) => i.title.trim() && !existingTitles.has(i.title.trim().toLowerCase()))
-        .slice(0, 50);
-
-      if (toUpload.length > 0) {
-        const batch = writeBatch(db);
-        for (const row of toUpload) {
-          const clean = sanitizeMediaDraft(row);
-          if (!clean.title) continue;
-          const ref = doc(collection(db, 'users', uid, 'items'));
-          batch.set(ref, {
-            ownerId: uid,
-            ...clean,
-            categoryIds: [],
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        await batch.commit();
-      }
-      clearLocalItems();
-      setPendingLocalItems([]);
-      flashNotice(
-        toUpload.length > 0
-          ? `Imported ${toUpload.length} local ${toUpload.length === 1 ? 'title' : 'titles'} to cloud`
-          : 'Local library is already synced'
-      );
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${uid}/items`);
-    } finally {
-      setMigratingLocal(false);
-    }
+    flashNotice('Collection deleted');
   };
 
   const handleLoadSamples = async () => {
     setSeeding(true);
     try {
-      if (!uid) {
-        const nowTs = Timestamp.fromMillis(Date.now());
-        const added: MediaItem[] = SAMPLE_LIBRARY_ITEMS.map((raw) => ({
-          id: makeLocalId('item'),
-          ownerId: 'local',
-          ...sanitizeMediaDraft(raw),
-          createdAt: nowTs,
-          updatedAt: nowTs,
-        }));
-        const next = [...added, ...items];
-        setItems(next);
-        saveLocalItems(next);
-        flashNotice('Loaded 6 sample titles');
-        return;
-      }
-
-      const batch = writeBatch(db);
-      for (const raw of SAMPLE_LIBRARY_ITEMS) {
-        const clean = sanitizeMediaDraft(raw);
-        const ref = doc(collection(db, 'users', uid, 'items'));
-        batch.set(ref, {
-          ownerId: uid,
-          ...clean,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
+      const now = Date.now();
+      const added: MediaItem[] = SAMPLE_LIBRARY_ITEMS.map((raw) => ({
+        id: makeLocalId('item'),
+        ...sanitizeMediaDraft(raw),
+        createdAt: now,
+        updatedAt: now,
+      }));
+      const next = [...added, ...items];
+      setItems(next);
+      saveLocalItems(next);
       flashNotice('Loaded 6 sample titles');
-    } catch (error) {
-      if (uid) {
-        handleFirestoreError(error, OperationType.WRITE, `users/${uid}/items`);
-      }
     } finally {
       setSeeding(false);
     }
@@ -703,55 +404,27 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
         flashNotice('Import file must be a JSON array of titles');
         return;
       }
-      const slice = parsed.slice(0, 50);
-
-      if (!uid) {
-        const nowTs = Timestamp.fromMillis(Date.now());
-        const imported: MediaItem[] = [];
-        for (const row of slice) {
-          const clean = sanitizeMediaDraft(row as Partial<MediaItemDraft>);
-          if (!clean.title) continue;
-          imported.push({
-            id: makeLocalId('item'),
-            ownerId: 'local',
-            ...clean,
-            categoryIds: [],
-            createdAt: nowTs,
-            updatedAt: nowTs,
-          });
-        }
-        if (imported.length === 0) {
-          flashNotice('No valid titles found in file');
-          return;
-        }
-        const next = [...imported, ...items];
-        setItems(next);
-        saveLocalItems(next);
-        flashNotice(`Imported ${imported.length} titles${parsed.length > 50 ? ' (first 50)' : ''}`);
-        return;
-      }
-
-      const batch = writeBatch(db);
-      let importedCount = 0;
-      for (const row of slice) {
+      const now = Date.now();
+      const imported: MediaItem[] = [];
+      for (const row of parsed.slice(0, 200)) {
         const clean = sanitizeMediaDraft(row as Partial<MediaItemDraft>);
         if (!clean.title) continue;
-        const ref = doc(collection(db, 'users', uid, 'items'));
-        batch.set(ref, {
-          ownerId: uid,
+        imported.push({
+          id: makeLocalId('item'),
           ...clean,
           categoryIds: [],
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+          createdAt: now,
+          updatedAt: now,
         });
-        importedCount += 1;
       }
-      if (importedCount === 0) {
+      if (imported.length === 0) {
         flashNotice('No valid titles found in file');
         return;
       }
-      await batch.commit();
-      flashNotice(`Imported ${importedCount} titles${parsed.length > 50 ? ' (first 50)' : ''}`);
+      const next = [...imported, ...items];
+      setItems(next);
+      saveLocalItems(next);
+      flashNotice(`Imported ${imported.length} titles`);
     } catch {
       flashNotice('Could not parse JSON backup file');
     }
@@ -1024,63 +697,18 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
           onInstall={() => void desktopUpdate.installUpdate()}
         />
         <div className="flex items-center justify-between gap-2 pt-1">
-          {user ? (
-            <div className="flex items-center gap-2 min-w-0">
-              {user.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName || 'Account'}
-                  referrerPolicy="no-referrer"
-                  className="h-7 w-7 rounded-full object-cover shrink-0 border border-[#d4d9e2] dark:border-[#2a3342]"
-                />
-              ) : (
-                <div className="h-7 w-7 rounded-full bg-slate-300 dark:bg-[#232b38] flex items-center justify-center text-xs font-semibold shrink-0">
-                  {(user.displayName || 'U').charAt(0).toUpperCase()}
-                </div>
-              )}
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
-                {user.displayName || 'Collector'}
-              </span>
-            </div>
-          ) : (
-            <div className="min-w-0">
-              <p className="text-xs font-medium ks-text truncate">Local Library</p>
-              <p className="text-[10.5px] ks-muted truncate">Saved on this device</p>
-            </div>
-          )}
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label="Toggle color theme"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-[#1c222d] transition-colors cursor-pointer"
-            >
-              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
-            {user ? (
-              <button
-                type="button"
-                onClick={onSignOut}
-                aria-label="Sign out"
-                title="Sign out"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-[#1c222d] transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onSignIn}
-                disabled={signingIn}
-                aria-label="Log in"
-                title="Sign in with Google for optional cloud sync"
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md ks-accent-bg hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer whitespace-nowrap"
-              >
-                <LogIn className="w-3 h-3" />
-                {signingIn ? '…' : 'Log in'}
-              </button>
-            )}
+          <div className="min-w-0">
+            <p className="text-xs font-medium ks-text truncate">Local Library</p>
+            <p className="text-[10.5px] ks-muted truncate">Saved on this device</p>
           </div>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label="Toggle color theme"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-[#1c222d] transition-colors cursor-pointer shrink-0"
+          >
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          </button>
         </div>
       </div>
     </div>
@@ -1180,46 +808,8 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
                 ? `Add ${MEDIA_TYPES.find((m) => m.key === navView.type)?.label ?? 'Title'}`
                 : 'Add Title'}
             </button>
-            {!user && (
-              <button
-                type="button"
-                onClick={onSignIn}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border ks-border ks-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                Log in
-              </button>
-            )}
           </div>
         </header>
-
-        {user && pendingLocalItems.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b ks-border ks-elevated px-4 lg:px-6 py-2 text-xs">
-            <span className="ks-text">
-              You have <strong>{pendingLocalItems.length}</strong> local {pendingLocalItems.length === 1 ? 'title' : 'titles'} saved on this device. Import them to your cloud account?
-            </span>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={migratingLocal}
-                onClick={() => void handleMigrateLocalToCloud()}
-                className="px-3 py-1 text-xs font-medium rounded-md ks-accent-bg hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer whitespace-nowrap"
-              >
-                {migratingLocal ? 'Importing…' : 'Import to Cloud'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  clearLocalItems();
-                  setPendingLocalItems([]);
-                }}
-                className="px-2 py-1 text-xs ks-muted hover:opacity-100 cursor-pointer whitespace-nowrap"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Secondary filter & backup toolbar */}
         {!isSpecialView && (
@@ -1383,79 +973,74 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
             </div>
           )}
 
-          {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="rounded-lg border border-[#e2e5eb] dark:border-[#222936] bg-white dark:bg-[#151921] overflow-hidden animate-pulse"
-                >
-                  <div className="aspect-[3/4] bg-slate-200 dark:bg-[#1f2633]" />
-                  <div className="p-3 space-y-2">
-                    <div className="h-3.5 w-3/4 rounded bg-slate-200 dark:bg-[#1f2633]" />
-                    <div className="h-2.5 w-1/2 rounded bg-slate-200 dark:bg-[#1f2633]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : navView.kind === 'search' ? (
-            <SearchSection
-              items={items}
-              initialQuery={searchSeed?.query}
-              initialMediaType={searchSeed?.type}
-              searchNonce={searchSeed?.nonce}
-              onSelectLibraryItem={(item) => setSelectedItemId(item.id)}
-              onQuickAdd={handleQuickAddFromSearch}
-              onCustomizeAdd={(prefill) =>
-                setTitleModalState({
-                  open: true,
-                  editing: null,
-                  initialTab: 'manual',
-                  prefillDraft: prefill,
-                })
-              }
-            />
+          {navView.kind === 'search' ? (
+            <Suspense fallback={<div className="py-16 text-center text-xs ks-muted">Loading search…</div>}>
+              <SearchSection
+                items={items}
+                initialQuery={searchSeed?.query}
+                initialMediaType={searchSeed?.type}
+                searchNonce={searchSeed?.nonce}
+                onSelectLibraryItem={(item) => setSelectedItemId(item.id)}
+                onQuickAdd={handleQuickAddFromSearch}
+                onCustomizeAdd={(prefill) =>
+                  setTitleModalState({
+                    open: true,
+                    editing: null,
+                    initialTab: 'manual',
+                    prefillDraft: prefill,
+                  })
+                }
+              />
+            </Suspense>
           ) : navView.kind === 'recs' ? (
-            <RecommendationsSection
-              items={items}
-              initialTargetType={recsSeed?.type}
-              targetNonce={recsSeed?.nonce}
-              onQuickAdd={handleQuickAddFromSearch}
-              onCustomizeAdd={(prefill) =>
-                setTitleModalState({
-                  open: true,
-                  editing: null,
-                  initialTab: 'manual',
-                  prefillDraft: prefill,
-                })
-              }
-              onOpenSearch={() => setNavView({ kind: 'search' })}
-              onSelectLibraryItem={(item) => setSelectedItemId(item.id)}
-            />
+            <Suspense fallback={<div className="py-16 text-center text-xs ks-muted">Loading recommendations…</div>}>
+              <RecommendationsSection
+                items={items}
+                initialTargetType={recsSeed?.type}
+                targetNonce={recsSeed?.nonce}
+                onQuickAdd={handleQuickAddFromSearch}
+                onCustomizeAdd={(prefill) =>
+                  setTitleModalState({
+                    open: true,
+                    editing: null,
+                    initialTab: 'manual',
+                    prefillDraft: prefill,
+                  })
+                }
+                onOpenSearch={() => setNavView({ kind: 'search' })}
+                onSelectLibraryItem={(item) => setSelectedItemId(item.id)}
+              />
+            </Suspense>
           ) : navView.kind === 'readwatch' ? (
-            <ReadWatchSection
-              items={items}
-              onSelectItem={(item) => setSelectedItemId(item.id)}
-            />
+            <Suspense fallback={<div className="py-16 text-center text-xs ks-muted">Loading Read &amp; Watch…</div>}>
+              <ReadWatchSection
+                items={items}
+                onSelectItem={(item) => setSelectedItemId(item.id)}
+              />
+            </Suspense>
           ) : navView.kind === 'stats' ? (
-            <StatsView
-              items={items}
-              onSelectItem={(item) => setSelectedItemId(item.id)}
-              onFilterTag={(tag) => {
-                setActiveTag(tag);
-                setNavView({ kind: 'all' });
-              }}
-            />
+            <Suspense fallback={<div className="py-16 text-center text-xs ks-muted">Loading stats…</div>}>
+              <StatsView
+                items={items}
+                onSelectItem={(item) => setSelectedItemId(item.id)}
+                onFilterTag={(tag) => {
+                  setActiveTag(tag);
+                  setNavView({ kind: 'all' });
+                }}
+              />
+            </Suspense>
           ) : (
             <>
               {/* Always show Webnovel Directories inside the dedicated Webnovels section */}
               {navView.kind === 'type' && navView.type === 'webnovel' && (
-                <WebnovelDirectoriesPanel
-                  onSearchInApp={(q) => {
-                    setSearchSeed({ query: q || 'Shadow Slave', type: 'webnovel', nonce: Date.now() });
-                    setNavView({ kind: 'search' });
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <WebnovelDirectoriesPanel
+                    onSearchInApp={(q) => {
+                      setSearchSeed({ query: q || 'Shadow Slave', type: 'webnovel', nonce: Date.now() });
+                      setNavView({ kind: 'search' });
+                    }}
+                  />
+                </Suspense>
               )}
 
               {items.length === 0 ? (
@@ -1701,25 +1286,27 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
 
               {/* Category-wise Recommendations inside each category section */}
               {navView.kind === 'type' && (
-                <RecommendationsSection
-                  items={items}
-                  lockedType={navView.type}
-                  onSeeAll={(t) => {
-                    setRecsSeed({ type: t, nonce: Date.now() });
-                    setNavView({ kind: 'recs' });
-                  }}
-                  onQuickAdd={handleQuickAddFromSearch}
-                  onCustomizeAdd={(prefill) =>
-                    setTitleModalState({
-                      open: true,
-                      editing: null,
-                      initialTab: 'manual',
-                      prefillDraft: prefill,
-                    })
-                  }
-                  onOpenSearch={() => setNavView({ kind: 'search' })}
-                  onSelectLibraryItem={(item) => setSelectedItemId(item.id)}
-                />
+                <Suspense fallback={null}>
+                  <RecommendationsSection
+                    items={items}
+                    lockedType={navView.type}
+                    onSeeAll={(t) => {
+                      setRecsSeed({ type: t, nonce: Date.now() });
+                      setNavView({ kind: 'recs' });
+                    }}
+                    onQuickAdd={handleQuickAddFromSearch}
+                    onCustomizeAdd={(prefill) =>
+                      setTitleModalState({
+                        open: true,
+                        editing: null,
+                        initialTab: 'manual',
+                        prefillDraft: prefill,
+                      })
+                    }
+                    onOpenSearch={() => setNavView({ kind: 'search' })}
+                    onSelectLibraryItem={(item) => setSelectedItemId(item.id)}
+                  />
+                </Suspense>
               )}
             </>
               )}
@@ -1730,41 +1317,47 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
 
       {/* Inspector Drawer */}
       {selectedItem && (
-        <DetailDrawer
-          item={selectedItem}
-          categories={categories}
-          excludeTitles={items.flatMap((i) => (i.altTitle ? [i.title, i.altTitle] : [i.title]))}
-          onQuickAddSimilar={handleQuickAddFromSearch}
-          onClose={() => setSelectedItemId(null)}
-          onEdit={(item) => setTitleModalState({ open: true, editing: item, initialTab: 'manual' })}
-          onDelete={handleDeleteItem}
-          onQuickUpdate={handleQuickUpdate}
-          onFilterByTag={(tag) => setActiveTag(tag)}
-          onFilterByCategory={(catId) => setNavView({ kind: 'category', categoryId: catId })}
-        />
+        <Suspense fallback={null}>
+          <DetailDrawer
+            item={selectedItem}
+            categories={categories}
+            excludeTitles={items.flatMap((i) => (i.altTitle ? [i.title, i.altTitle] : [i.title]))}
+            onQuickAddSimilar={handleQuickAddFromSearch}
+            onClose={() => setSelectedItemId(null)}
+            onEdit={(item) => setTitleModalState({ open: true, editing: item, initialTab: 'manual' })}
+            onDelete={handleDeleteItem}
+            onQuickUpdate={handleQuickUpdate}
+            onFilterByTag={(tag) => setActiveTag(tag)}
+            onFilterByCategory={(catId) => setNavView({ kind: 'category', categoryId: catId })}
+          />
+        </Suspense>
       )}
 
       {/* Add / Edit / Search / Scrape Modal */}
       {titleModalState.open && (
-        <TitleModal
-          existingItem={titleModalState.editing}
-          categories={categories}
-          defaultMediaType={titleModalState.defaultType ?? (navView.kind === 'type' ? navView.type : 'manhwa')}
-          initialTab={titleModalState.initialTab}
-          prefillDraft={titleModalState.prefillDraft}
-          onClose={() => setTitleModalState({ open: false, editing: null, prefillDraft: null })}
-          onSave={handleSaveItem}
-        />
+        <Suspense fallback={null}>
+          <TitleModal
+            existingItem={titleModalState.editing}
+            categories={categories}
+            defaultMediaType={titleModalState.defaultType ?? (navView.kind === 'type' ? navView.type : 'manhwa')}
+            initialTab={titleModalState.initialTab}
+            prefillDraft={titleModalState.prefillDraft}
+            onClose={() => setTitleModalState({ open: false, editing: null, prefillDraft: null })}
+            onSave={handleSaveItem}
+          />
+        </Suspense>
       )}
 
       {/* Category Modal */}
       {categoryModalState.open && (
-        <CategoryModal
-          existingCategory={categoryModalState.editing}
-          onClose={() => setCategoryModalState({ open: false, editing: null })}
-          onSave={handleSaveCategory}
-          onDelete={handleDeleteCategory}
-        />
+        <Suspense fallback={null}>
+          <CategoryModal
+            existingCategory={categoryModalState.editing}
+            onClose={() => setCategoryModalState({ open: false, editing: null })}
+            onSave={handleSaveCategory}
+            onDelete={handleDeleteCategory}
+          />
+        </Suspense>
       )}
 
       {/* Quiet Toast Feedback */}

@@ -619,7 +619,7 @@ export const DetailDrawer: React.FC<DetailDrawerProps> = ({
             </button>
           )}
           <span className="text-[11px] text-slate-400">
-            {item.updatedAt ? `Updated ${item.updatedAt.toDate().toLocaleDateString()}` : ''}
+            {item.updatedAt ? `Updated ${new Date(item.updatedAt).toLocaleDateString()}` : ''}
           </span>
         </div>
       </aside>

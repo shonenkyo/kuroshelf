@@ -238,7 +238,7 @@ async function startLocalServer() {
   const distDir = resolveDistDir();
   const serverEntry = path.join(distDir, 'server.mjs');
 
-  serverProcess = spawn(process.execPath, [serverEntry], {
+  serverProcess = spawn(process.execPath, ['--max-old-space-size=128', serverEntry], {
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
@@ -277,30 +277,6 @@ function stopLocalServer() {
       // Ignore shutdown race
     }
     serverProcess = null;
-  }
-}
-
-function isAuthPopupUrl(rawUrl) {
-  if (!rawUrl || rawUrl === 'about:blank' || rawUrl === 'about:blank#blocked') {
-    return true;
-  }
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    if (serverUrl && parsed.origin === new URL(serverUrl).origin) return true;
-    const host = parsed.hostname.toLowerCase();
-    return (
-      host === 'accounts.google.com' ||
-      host === 'apis.google.com' ||
-      host.endsWith('.firebaseapp.com') ||
-      host.endsWith('.web.app') ||
-      host.endsWith('.google.com') ||
-      host.endsWith('.googleusercontent.com') ||
-      host.endsWith('.googleapis.com') ||
-      host.endsWith('.gstatic.com')
-    );
-  } catch {
-    return false;
   }
 }
 
@@ -393,6 +369,9 @@ function createWindow(url) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false,
+      backgroundThrottling: true,
+      enableWebSQL: false,
     },
   });
 
@@ -413,58 +392,15 @@ function createWindow(url) {
     }
   });
 
-  const cleanUserAgent = (app.userAgentFallback || '')
-    .replace(/\s*Electron\/[^\s]+/i, '')
-    .replace(/\s*KuroShelf\/[^\s]+/i, '')
-    .trim();
-  if (cleanUserAgent) {
-    mainWindow.webContents.setUserAgent(cleanUserAgent);
-  }
-
   mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
-    if (isAuthPopupUrl(targetUrl)) {
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: {
-          width: 520,
-          height: 680,
-          title: 'Sign in — KuroShelf',
-          autoHideMenuBar: true,
-          webPreferences: {
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true,
-          },
-        },
-      };
-    }
     if (isSafeExternalUrl(targetUrl)) {
       void shell.openExternal(targetUrl);
     }
     return { action: 'deny' };
   });
 
-  mainWindow.webContents.on('did-create-window', (childWindow) => {
-    if (cleanUserAgent) {
-      childWindow.webContents.setUserAgent(cleanUserAgent);
-    }
-    childWindow.webContents.setWindowOpenHandler(({ url: nestedUrl }) => {
-      if (isAuthPopupUrl(nestedUrl)) return { action: 'allow' };
-      if (isSafeExternalUrl(nestedUrl)) void shell.openExternal(nestedUrl);
-      return { action: 'deny' };
-    });
-    childWindow.webContents.on('will-navigate', (event, nestedUrl) => {
-      if (isAuthPopupUrl(nestedUrl)) return;
-      if (isSafeExternalUrl(nestedUrl)) {
-        event.preventDefault();
-        void shell.openExternal(nestedUrl);
-      }
-    });
-  });
-
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
     if (serverUrl && targetUrl.startsWith(serverUrl)) return;
-    if (isAuthPopupUrl(targetUrl)) return;
     if (isSafeExternalUrl(targetUrl)) {
       event.preventDefault();
       void shell.openExternal(targetUrl);
@@ -492,30 +428,21 @@ ipcMain.handle('kuroshelf:install-update', () => {
 });
 
 app.whenReady().then(async () => {
-  const cleanUa = (app.userAgentFallback || '')
-    .replace(/\s*Electron\/[^\s]+/i, '')
-    .replace(/\s*KuroShelf\/[^\s]+/i, '')
-    .trim();
-  if (cleanUa) {
-    app.userAgentFallback = cleanUa;
-  }
-
   const allowedPermissions = new Set([
     'clipboard-read',
     'clipboard-sanitized-write',
     'notifications',
-    'openExternal',
   ]);
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
     const reqUrl = details?.requestingUrl || '';
-    if (allowedPermissions.has(permission) && (isAuthPopupUrl(reqUrl) || (serverUrl && reqUrl.startsWith(serverUrl)))) {
+    if (allowedPermissions.has(permission) && serverUrl && reqUrl.startsWith(serverUrl)) {
       callback(true);
       return;
     }
     callback(false);
   });
   session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
-    if (allowedPermissions.has(permission) && (!requestingOrigin || isAuthPopupUrl(requestingOrigin) || (serverUrl && requestingOrigin.startsWith(serverUrl)))) {
+    if (allowedPermissions.has(permission) && (!requestingOrigin || (serverUrl && requestingOrigin.startsWith(serverUrl)))) {
       return true;
     }
     return false;

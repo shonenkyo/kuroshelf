@@ -19,6 +19,8 @@
   "build": {
     "appId": "com.kuroshelf.desktop",
     "productName": "KuroShelf",
+    "asar": true,
+    "compression": "maximum",
     "directories": {
       "output": "release"
     },

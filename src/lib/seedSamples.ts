@@ -1,8 +1,6 @@
 import type { MediaItemDraft } from '../types/media';
 
 // Exact generated local asset paths for crisp offline-ready showcase samples
-export const HERO_BANNER_PATH = '/src/assets/images/hero_library_banner_1798793331101.jpg';
-
 export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
   {
     title: 'Obsidian Gate Chronicles',

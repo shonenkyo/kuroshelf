@@ -11,7 +11,7 @@
 - **Where to Read, Watch & Play** — Displays official reading, streaming, and store links directly inside each title's details, plus a collapsible **Webnovel Directories** panel.
 - **Category-Wise Recommendations** — Suggests similar titles based on what you already read, watch, or play, clearly labeled by media type (`Manhwa`, `Webnovel`, `Anime`, `Game`, etc.).
 - **Gaming Themes & Custom Theme Maker** — Switch between preset gaming color themes or design, preview, export, and import your own custom palette.
-- **Free Local Mode & Optional Cloud Sync** — Use KuroShelf immediately with **no sign-in required** (saved locally on your device), or optionally sign in with Google to sync privately via Firebase Firestore. Export your library to JSON or CSV anytime.
+- **100% Local & No Login Required** — Use KuroShelf immediately with zero accounts or sign-in. Everything stays fast and private on your device, with JSON/CSV export and import anytime.
 - **Standalone Windows Desktop App with Auto-Updates** — Runs in its own native Windows window using a bundled local server (no separate Node.js needed). Installer builds automatically check GitHub Releases, download new versions in the background, and let you restart to install right from the app page.
 
 ---
@@ -82,6 +82,5 @@ See `.env.example`:
 │   ├── start-kuroshelf.bat
 │   └── README.md
 ├── src/                                    # React + TypeScript + Tailwind frontend
-├── server.ts                               # Express API proxy for metadata, links & recommendations
-└── firebase-applet-config.json             # Firebase client configuration
+└── server.ts                               # Express API proxy for metadata, links & recommendations
 ```

@@ -81,7 +81,7 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
       if ((a.status === 'consuming') !== (b.status === 'consuming')) {
         return a.status === 'consuming' ? -1 : 1;
       }
-      return (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0);
+      return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
     };
     if (effectiveType !== 'all') {
       const inCategory = items.filter((i) => i.mediaType === effectiveType).sort(scoreSort);

@@ -1,17 +1,13 @@
-import { Timestamp } from 'firebase/firestore';
 import type { Category, MediaItem } from '../types/media';
 
 const LOCAL_ITEMS_KEY = 'kuroshelf:local:items:v1';
 const LOCAL_CATEGORIES_KEY = 'kuroshelf:local:categories:v1';
 
-interface SerializedMediaItem extends Omit<MediaItem, 'createdAt' | 'updatedAt'> {
-  createdAtMs: number | null;
-  updatedAtMs: number | null;
-}
-
-interface SerializedCategory extends Omit<Category, 'createdAt' | 'updatedAt'> {
-  createdAtMs: number | null;
-  updatedAtMs: number | null;
+interface RawSavedRecord {
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  createdAtMs?: unknown;
+  updatedAtMs?: unknown;
 }
 
 export function makeLocalId(prefix: string): string {
@@ -21,9 +17,12 @@ export function makeLocalId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function toTimestamp(ms: unknown): Timestamp | null {
-  if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) {
-    return Timestamp.fromMillis(ms);
+function readTimestampMs(primary: unknown, legacy: unknown): number | null {
+  if (typeof primary === 'number' && Number.isFinite(primary) && primary > 0) {
+    return primary;
+  }
+  if (typeof legacy === 'number' && Number.isFinite(legacy) && legacy > 0) {
+    return legacy;
   }
   return null;
 }
@@ -36,9 +35,8 @@ export function loadLocalItems(): MediaItem[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((row) => row && typeof row === 'object' && typeof row.id === 'string')
-      .map((row: Partial<SerializedMediaItem>) => ({
+      .map((row: Partial<MediaItem> & RawSavedRecord) => ({
         id: String(row.id),
-        ownerId: 'local',
         title: String(row.title ?? ''),
         altTitle: String(row.altTitle ?? ''),
         mediaType: row.mediaType ?? 'manhwa',
@@ -59,8 +57,8 @@ export function loadLocalItems(): MediaItem[] {
         tags: Array.isArray(row.tags) ? row.tags : [],
         categoryIds: Array.isArray(row.categoryIds) ? row.categoryIds : [],
         isFavorite: Boolean(row.isFavorite),
-        createdAt: toTimestamp(row.createdAtMs),
-        updatedAt: toTimestamp(row.updatedAtMs),
+        createdAt: readTimestampMs(row.createdAt, row.createdAtMs),
+        updatedAt: readTimestampMs(row.updatedAt, row.updatedAtMs),
       }));
   } catch {
     return [];
@@ -69,23 +67,9 @@ export function loadLocalItems(): MediaItem[] {
 
 export function saveLocalItems(items: MediaItem[]): void {
   try {
-    const serialized: SerializedMediaItem[] = items.map(({ createdAt, updatedAt, ...rest }) => ({
-      ...rest,
-      ownerId: 'local',
-      createdAtMs: createdAt ? createdAt.toMillis() : null,
-      updatedAtMs: updatedAt ? updatedAt.toMillis() : null,
-    }));
-    window.localStorage.setItem(LOCAL_ITEMS_KEY, JSON.stringify(serialized));
+    window.localStorage.setItem(LOCAL_ITEMS_KEY, JSON.stringify(items));
   } catch {
     // Ignore storage quota errors gracefully
-  }
-}
-
-export function clearLocalItems(): void {
-  try {
-    window.localStorage.removeItem(LOCAL_ITEMS_KEY);
-  } catch {
-    // Ignore storage access errors
   }
 }
 
@@ -97,15 +81,14 @@ export function loadLocalCategories(): Category[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((row) => row && typeof row === 'object' && typeof row.id === 'string')
-      .map((row: Partial<SerializedCategory>) => ({
+      .map((row: Partial<Category> & RawSavedRecord) => ({
         id: String(row.id),
-        ownerId: 'local',
         name: String(row.name ?? ''),
         description: String(row.description ?? ''),
         colorKey: row.colorKey ?? 'blue',
         sortOrder: Number(row.sortOrder ?? 0),
-        createdAt: toTimestamp(row.createdAtMs),
-        updatedAt: toTimestamp(row.updatedAtMs),
+        createdAt: readTimestampMs(row.createdAt, row.createdAtMs),
+        updatedAt: readTimestampMs(row.updatedAt, row.updatedAtMs),
       }))
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   } catch {
@@ -115,13 +98,7 @@ export function loadLocalCategories(): Category[] {
 
 export function saveLocalCategories(categories: Category[]): void {
   try {
-    const serialized: SerializedCategory[] = categories.map(({ createdAt, updatedAt, ...rest }) => ({
-      ...rest,
-      ownerId: 'local',
-      createdAtMs: createdAt ? createdAt.toMillis() : null,
-      updatedAtMs: updatedAt ? updatedAt.toMillis() : null,
-    }));
-    window.localStorage.setItem(LOCAL_CATEGORIES_KEY, JSON.stringify(serialized));
+    window.localStorage.setItem(LOCAL_CATEGORIES_KEY, JSON.stringify(categories));
   } catch {
     // Ignore storage quota errors gracefully
   }
