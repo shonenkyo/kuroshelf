@@ -44,7 +44,9 @@ jobs:
         run: |
           if (Test-Path desktop/app-dist) { Remove-Item -Recurse -Force desktop/app-dist }
           Copy-Item -Recurse dist desktop/app-dist
-          npx esbuild server.ts --bundle --platform=node --format=esm --external:vite --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" --outfile=desktop/app-dist/server.mjs
+          npx esbuild server.ts --bundle --platform=node --format=esm --external:vite --minify --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" --outfile=desktop/app-dist/server.mjs
+          $appDistMb = [Math]::Round(((Get-ChildItem -Recurse -File desktop/app-dist | Measure-Object Length -Sum).Sum / 1MB), 2)
+          Write-Host "desktop/app-dist size: $appDistMb MB"
 
       - name: Set desktop version and auto-update repository metadata
         shell: pwsh
@@ -67,12 +69,32 @@ jobs:
           echo "RELEASE_VERSION=$ver" >> $env:GITHUB_ENV
 
       - name: Install Electron packager dependencies
-        run: npm --prefix desktop install
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          # Guard against npm symlink bug pulling the root workspace (react-example) into desktop/node_modules
+          if (Test-Path "node_modules/react-example") {
+            Write-Host "Removing recursive node_modules/react-example link"
+            Remove-Item -Recurse -Force "node_modules/react-example"
+          }
 
       - name: Build Windows installer (.exe), portable app, and update metadata
-        run: npm --prefix desktop run build:win
+        working-directory: desktop
+        run: npm run build:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Report final artifact sizes
+        shell: pwsh
+        run: |
+          Get-ChildItem desktop/release/*.exe | Select-Object Name, @{N='MB';E={[Math]::Round($_.Length/1MB, 2)}} | Format-Table -AutoSize
+          $unpackedMb = [Math]::Round(((Get-ChildItem -Recurse -File desktop/release/win-unpacked | Measure-Object Length -Sum).Sum / 1MB), 2)
+          Write-Host "win-unpacked size: $unpackedMb MB"
+          if (Test-Path desktop/release/win-unpacked/resources/app.asar.unpacked) {
+            Write-Host "app.asar.unpacked contents:"
+            Get-ChildItem -Recurse desktop/release/win-unpacked/resources/app.asar.unpacked | Select-Object -First 20 FullName
+          }
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4

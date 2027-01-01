@@ -1,6 +1,12 @@
 import type { MediaItemDraft } from '../types/media';
+import manhwaFantasyCover from '../assets/images/cover_manhwa_fantasy_1798793331740.jpg';
+import animeScifiCover from '../assets/images/cover_anime_scifi_1798793331671.jpg';
+import gameRpgCover from '../assets/images/cover_game_rpg_1798793332836.jpg';
+import manhuaXianxiaCover from '../assets/images/cover_manhua_xianxia_1798793332645.jpg';
+import novelLibraryCover from '../assets/images/cover_novel_library_1798793332721.jpg';
+import mangaAlleyCover from '../assets/images/cover_manga_alley.jpg';
 
-// Exact generated local asset paths for crisp offline-ready showcase samples
+// ES-imported covers so Vite bundles each asset once (no duplicate unbundled copies)
 export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
   {
     title: 'Obsidian Gate Chronicles',
@@ -15,7 +21,7 @@ export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
     rating: 9.2,
     releaseYear: 2024,
     creator: 'Studio Han',
-    coverUrl: '/src/assets/images/cover_manhwa_fantasy_1798793331740.jpg',
+    coverUrl: manhwaFantasyCover,
     sourceUrl: '',
     sourceProvider: 'Sample Vault',
     synopsis: 'When ancient obsidian monoliths split open across the northern ridge, a lone swordswoman tracks the forgotten seals left by the previous cycle.',
@@ -37,7 +43,7 @@ export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
     rating: 8.8,
     releaseYear: 2025,
     creator: 'Harbor Works',
-    coverUrl: '/src/assets/images/cover_anime_scifi_1798793331671.jpg',
+    coverUrl: animeScifiCover,
     sourceUrl: '',
     sourceProvider: 'Sample Vault',
     synopsis: 'A quiet commuter train links four seaside towns over a single summer as students rebuild an abandoned weather observatory.',
@@ -59,7 +65,7 @@ export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
     rating: 9.5,
     releaseYear: 2025,
     creator: 'Northmoor Interactive',
-    coverUrl: '/src/assets/images/cover_game_rpg_1798793332836.jpg',
+    coverUrl: gameRpgCover,
     sourceUrl: '',
     sourceProvider: 'Sample Vault',
     synopsis: 'Explore interconnected subterranean cathedrals, decipher ancient bells, and master deliberate stamina-driven combat.',
@@ -81,7 +87,7 @@ export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
     rating: 8.4,
     releaseYear: 2023,
     creator: 'Qingfeng Studio',
-    coverUrl: '/src/assets/images/cover_manhua_xianxia_1798793332645.jpg',
+    coverUrl: manhuaXianxiaCover,
     sourceUrl: '',
     sourceProvider: 'Sample Vault',
     synopsis: 'A wandering archivist records the disappearing sects hidden above the floating karst peaks before the autumn solstice.',
@@ -103,7 +109,7 @@ export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
     rating: 9.0,
     releaseYear: 2022,
     creator: 'M. Lindholm',
-    coverUrl: '/src/assets/images/cover_novel_library_1798793332721.jpg',
+    coverUrl: novelLibraryCover,
     sourceUrl: '',
     sourceProvider: 'Sample Vault',
     synopsis: 'A quiet literary mystery centered on a bookbinder who discovers coded margin notes spanning three decades of northern trade.',
@@ -125,7 +131,7 @@ export const SAMPLE_LIBRARY_ITEMS: MediaItemDraft[] = [
     rating: 8.1,
     releaseYear: 2021,
     creator: 'K. Taniguchi',
-    coverUrl: '/src/assets/images/cover_manga_alley.jpg',
+    coverUrl: mangaAlleyCover,
     sourceUrl: '',
     sourceProvider: 'Sample Vault',
     synopsis: 'Typesetters and illustrators fight to keep an independent anthology alive in 1980s Osaka.',

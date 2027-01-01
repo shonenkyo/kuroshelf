@@ -87,8 +87,8 @@
 ### Option 1: Windows Installer *(Recommended)*
 1. Go to the [**Latest Release**](https://github.com/shonenkyo/kuroshelf/releases/latest) page.
 2. Download one of the Windows builds:
-   - **`KuroShelf-Setup-1.1.0.exe`** — Standard installer *(Start Menu & Desktop shortcuts, uninstaller, **automatic updates**)*.
-   - **`KuroShelf-Portable-1.1.0.exe`** — Portable app *(run directly, no installation needed)*.
+   - **`KuroShelf-Setup-1.1.1.exe`** — Standard installer *(Start Menu & Desktop shortcuts, uninstaller, **automatic updates**)*.
+   - **`KuroShelf-Portable-1.1.1.exe`** — Portable app *(run directly, no installation needed)*.
 3. Double-click the `.exe` to launch **KuroShelf**.
 
 Once installed, KuroShelf checks GitHub Releases on startup and every 4 hours (or via **Check for updates** in the sidebar / **Help → Check for Updates…**). When an update is ready, click **Restart & Install**.

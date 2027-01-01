@@ -35,7 +35,12 @@ export function sanitizeCoverUrl(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim().slice(0, LIMITS.URL_MAX);
   if (!trimmed) return '';
-  if (trimmed.startsWith('/src/assets/images/')) return trimmed;
+  if (
+    !trimmed.includes('..') &&
+    (trimmed.startsWith('/assets/') || trimmed.startsWith('/src/assets/images/'))
+  ) {
+    return trimmed;
+  }
   return isSafeExternalUrl(trimmed) ? trimmed : '';
 }
 

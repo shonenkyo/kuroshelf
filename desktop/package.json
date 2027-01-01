@@ -3,6 +3,7 @@
   "productName": "KuroShelf",
   "version": "1.0.0",
   "description": "KuroShelf Windows desktop app — personal media library for manhwa, manhua, manga, webcomics, webnovels, novels, anime, and games.",
+  "author": "shonenkyo",
   "main": "main.cjs",
   "private": true,
   "scripts": {
@@ -21,13 +22,27 @@
     "productName": "KuroShelf",
     "asar": true,
     "compression": "maximum",
+    "electronLanguages": [
+      "en-US"
+    ],
     "directories": {
       "output": "release"
     },
     "files": [
       "main.cjs",
       "preload.cjs",
-      "package.json"
+      "package.json",
+      "!node_modules/react-example{,/**}",
+      "!release{,/**}",
+      "!app-dist{,/**}",
+      "!**/*.map",
+      "!**/*.d.ts",
+      "!**/*.md",
+      "!**/test{,/**}",
+      "!**/tests{,/**}",
+      "!**/__tests__{,/**}",
+      "!**/docs{,/**}",
+      "!**/examples{,/**}"
     ],
     "extraResources": [
       {
@@ -59,6 +74,7 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
+      "buildUniversalInstaller": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
