@@ -1211,6 +1211,11 @@ const scrapeBodySchema = z.object({
 // ---- Express App ----
 const app = express();
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  // Allow Google / Firebase Auth popups to communicate back to the app window
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
 app.use(express.json({ limit: '64kb' }));
 
 app.get('/api/health', (_req, res) => {

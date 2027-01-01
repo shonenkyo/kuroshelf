@@ -81,6 +81,14 @@ export function saveLocalItems(items: MediaItem[]): void {
   }
 }
 
+export function clearLocalItems(): void {
+  try {
+    window.localStorage.removeItem(LOCAL_ITEMS_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export function loadLocalCategories(): Category[] {
   try {
     const raw = window.localStorage.getItem(LOCAL_CATEGORIES_KEY);

@@ -45,6 +45,7 @@ import {
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  clearLocalItems,
   loadLocalCategories,
   loadLocalItems,
   makeLocalId,
@@ -177,6 +178,8 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const desktopUpdate = useDesktopAutoUpdate();
+  const [pendingLocalItems, setPendingLocalItems] = useState<MediaItem[]>([]);
+  const [migratingLocal, setMigratingLocal] = useState(false);
 
   const uid = user?.uid ?? null;
 
@@ -190,10 +193,12 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
     if (!uid) {
       setItems(loadLocalItems());
       setCategories(loadLocalCategories());
+      setPendingLocalItems([]);
       setLoading(false);
       return;
     }
 
+    setPendingLocalItems(loadLocalItems());
     setLoading(true);
     const itemsPath = `users/${uid}/items`;
     const catsPath = `users/${uid}/categories`;
@@ -604,6 +609,45 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
       flashNotice('Collection deleted');
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  };
+
+  const handleMigrateLocalToCloud = async () => {
+    if (!uid || pendingLocalItems.length === 0) return;
+    setMigratingLocal(true);
+    try {
+      const existingTitles = new Set(items.map((i) => i.title.trim().toLowerCase()));
+      const toUpload = pendingLocalItems
+        .filter((i) => i.title.trim() && !existingTitles.has(i.title.trim().toLowerCase()))
+        .slice(0, 50);
+
+      if (toUpload.length > 0) {
+        const batch = writeBatch(db);
+        for (const row of toUpload) {
+          const clean = sanitizeMediaDraft(row);
+          if (!clean.title) continue;
+          const ref = doc(collection(db, 'users', uid, 'items'));
+          batch.set(ref, {
+            ownerId: uid,
+            ...clean,
+            categoryIds: [],
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+      clearLocalItems();
+      setPendingLocalItems([]);
+      flashNotice(
+        toUpload.length > 0
+          ? `Imported ${toUpload.length} local ${toUpload.length === 1 ? 'title' : 'titles'} to cloud`
+          : 'Local library is already synced'
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${uid}/items`);
+    } finally {
+      setMigratingLocal(false);
     }
   };
 
@@ -1028,12 +1072,12 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
                 type="button"
                 onClick={onSignIn}
                 disabled={signingIn}
-                aria-label="Sign in for cloud sync"
-                title="Optional: sign in with Google to sync across devices"
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border ks-border ks-text hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                aria-label="Log in"
+                title="Sign in with Google for optional cloud sync"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md ks-accent-bg hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer whitespace-nowrap"
               >
                 <LogIn className="w-3 h-3" />
-                {signingIn ? '...' : 'Sync'}
+                {signingIn ? '…' : 'Log in'}
               </button>
             )}
           </div>
@@ -1136,8 +1180,46 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
                 ? `Add ${MEDIA_TYPES.find((m) => m.key === navView.type)?.label ?? 'Title'}`
                 : 'Add Title'}
             </button>
+            {!user && (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border ks-border ks-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Log in
+              </button>
+            )}
           </div>
         </header>
+
+        {user && pendingLocalItems.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b ks-border ks-elevated px-4 lg:px-6 py-2 text-xs">
+            <span className="ks-text">
+              You have <strong>{pendingLocalItems.length}</strong> local {pendingLocalItems.length === 1 ? 'title' : 'titles'} saved on this device. Import them to your cloud account?
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={migratingLocal}
+                onClick={() => void handleMigrateLocalToCloud()}
+                className="px-3 py-1 text-xs font-medium rounded-md ks-accent-bg hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                {migratingLocal ? 'Importing…' : 'Import to Cloud'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearLocalItems();
+                  setPendingLocalItems([]);
+                }}
+                className="px-2 py-1 text-xs ks-muted hover:opacity-100 cursor-pointer whitespace-nowrap"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Secondary filter & backup toolbar */}
         {!isSpecialView && (
