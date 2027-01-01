@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { Loader2 } from 'lucide-react';
-import { AuthLanding } from './components/AuthLanding';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LibraryWorkspace } from './components/LibraryWorkspace';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -139,7 +138,7 @@ export default function App() {
             <span>Loading KuroShelf...</span>
           </div>
         </div>
-      ) : user ? (
+      ) : (
         <LibraryWorkspace
           user={user}
           theme={activeTheme.baseMode}
@@ -147,17 +146,23 @@ export default function App() {
           activeThemeAccent={activeTheme.colors.accent}
           onToggleTheme={handleQuickToggleTheme}
           onOpenThemes={() => setThemeModalOpen(true)}
+          onSignIn={() => void handleSignIn()}
+          signingIn={signingIn}
           onSignOut={handleSignOut}
         />
-      ) : (
-        <AuthLanding
-          onSignIn={handleSignIn}
-          signingIn={signingIn}
-          authError={authError}
-          theme={activeTheme.baseMode}
-          onToggleTheme={handleQuickToggleTheme}
-          onOpenThemes={() => setThemeModalOpen(true)}
-        />
+      )}
+
+      {authError && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm rounded-lg border border-rose-500/40 bg-rose-50 dark:bg-rose-950/90 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-200 flex items-center gap-3">
+          <span>{authError}</span>
+          <button
+            type="button"
+            onClick={() => setAuthError('')}
+            className="font-semibold hover:opacity-80 cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
       )}
 
       {themeModalOpen && (

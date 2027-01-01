@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -24,6 +25,7 @@ import {
   LayoutGrid,
   Library,
   List,
+  LogIn,
   LogOut,
   Menu,
   Moon,
@@ -42,6 +44,13 @@ import {
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  loadLocalCategories,
+  loadLocalItems,
+  makeLocalId,
+  saveLocalCategories,
+  saveLocalItems,
+} from '../lib/localLibrary';
 import { SAMPLE_LIBRARY_ITEMS } from '../lib/seedSamples';
 import {
   exportItemsToCsv,
@@ -93,12 +102,14 @@ type NavView =
 type SortKey = 'updated' | 'title' | 'rating' | 'progress' | 'year';
 
 interface LibraryWorkspaceProps {
-  user: User;
+  user: User | null;
   theme: ThemePreference;
   activeThemeName: string;
   activeThemeAccent: string;
   onToggleTheme: () => void;
   onOpenThemes: () => void;
+  onSignIn: () => void;
+  signingIn: boolean;
   onSignOut: () => void;
 }
 
@@ -129,6 +140,8 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   activeThemeAccent,
   onToggleTheme,
   onOpenThemes,
+  onSignIn,
+  signingIn,
   onSignOut,
 }) => {
   const [items, setItems] = useState<MediaItem[]>([]);
@@ -163,15 +176,22 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const uid = user.uid;
+  const uid = user?.uid ?? null;
 
   const flashNotice = (msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice((curr) => (curr === msg ? null : curr)), 2800);
   };
 
-  // Subscribe to user's items & categories (bounded queries with ownerId filter matching rules)
+  // Load local library immediately when signed out, or subscribe to Firestore when signed in
   useEffect(() => {
+    if (!uid) {
+      setItems(loadLocalItems());
+      setCategories(loadLocalCategories());
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     const itemsPath = `users/${uid}/items`;
     const catsPath = `users/${uid}/categories`;
@@ -359,11 +379,36 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
     return list;
   }, [items, navView, statusFilter, activeTag, searchText, sortBy]);
 
-  // CRUD Actions
+  // CRUD Actions (localStorage when signed out, Firestore when signed in)
   const handleSaveItem = async (draft: MediaItemDraft, existingId?: string) => {
     const allowedCatIds = new Set(categories.map((c) => c.id));
     const clean = sanitizeMediaDraft(draft, allowedCatIds);
     if (!clean.title) throw new Error('Title is required.');
+
+    if (!uid) {
+      const nowTs = Timestamp.fromMillis(Date.now());
+      if (existingId) {
+        const next = items.map((item) =>
+          item.id === existingId ? { ...item, ...clean, updatedAt: nowTs } : item
+        );
+        setItems(next);
+        saveLocalItems(next);
+        flashNotice(`Updated “${clean.title}”`);
+      } else {
+        const created: MediaItem = {
+          id: makeLocalId('item'),
+          ownerId: 'local',
+          ...clean,
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        };
+        const next = [created, ...items];
+        setItems(next);
+        saveLocalItems(next);
+        flashNotice(`Added “${clean.title}”`);
+      }
+      return;
+    }
 
     if (existingId) {
       const path = `users/${uid}/items/${existingId}`;
@@ -397,6 +442,16 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
     itemId: string,
     patch: Partial<Pick<MediaItem, 'progressCurrent' | 'volumeCurrent' | 'status' | 'isFavorite' | 'notes' | 'rating'>>
   ) => {
+    if (!uid) {
+      const nowTs = Timestamp.fromMillis(Date.now());
+      const next = items.map((item) =>
+        item.id === itemId ? { ...item, ...patch, updatedAt: nowTs } : item
+      );
+      setItems(next);
+      saveLocalItems(next);
+      return;
+    }
+
     const path = `users/${uid}/items/${itemId}`;
     try {
       await updateDoc(doc(db, 'users', uid, 'items', itemId), {
@@ -421,6 +476,14 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   };
 
   const handleDeleteItem = async (itemId: string) => {
+    if (!uid) {
+      const next = items.filter((item) => item.id !== itemId);
+      setItems(next);
+      saveLocalItems(next);
+      flashNotice('Title removed from library');
+      return;
+    }
+
     const path = `users/${uid}/items/${itemId}`;
     try {
       await deleteDoc(doc(db, 'users', uid, 'items', itemId));
@@ -439,6 +502,34 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
     if (!clean.name) throw new Error('Collection name is required.');
 
     const editing = categoryModalState.editing;
+    if (!uid) {
+      const nowTs = Timestamp.fromMillis(Date.now());
+      if (editing) {
+        const next = categories
+          .map((cat) => (cat.id === editing.id ? { ...cat, ...clean, updatedAt: nowTs } : cat))
+          .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+        setCategories(next);
+        saveLocalCategories(next);
+        flashNotice(`Updated “${clean.name}”`);
+      } else {
+        const created: Category = {
+          id: makeLocalId('cat'),
+          ownerId: 'local',
+          ...clean,
+          sortOrder: categories.length,
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        };
+        const next = [...categories, created].sort(
+          (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+        );
+        setCategories(next);
+        saveLocalCategories(next);
+        flashNotice(`Created collection “${clean.name}”`);
+      }
+      return;
+    }
+
     if (editing) {
       const path = `users/${uid}/categories/${editing.id}`;
       try {
@@ -469,6 +560,29 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   };
 
   const handleDeleteCategory = async (categoryId: string) => {
+    if (!uid) {
+      const nowTs = Timestamp.fromMillis(Date.now());
+      const nextCats = categories.filter((cat) => cat.id !== categoryId);
+      const nextItems = items.map((item) =>
+        item.categoryIds.includes(categoryId)
+          ? {
+              ...item,
+              categoryIds: item.categoryIds.filter((id) => id !== categoryId),
+              updatedAt: nowTs,
+            }
+          : item
+      );
+      setCategories(nextCats);
+      saveLocalCategories(nextCats);
+      setItems(nextItems);
+      saveLocalItems(nextItems);
+      if (navView.kind === 'category' && navView.categoryId === categoryId) {
+        setNavView({ kind: 'all' });
+      }
+      flashNotice('Collection deleted');
+      return;
+    }
+
     const path = `users/${uid}/categories/${categoryId}`;
     try {
       const batch = writeBatch(db);
@@ -494,6 +608,22 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   const handleLoadSamples = async () => {
     setSeeding(true);
     try {
+      if (!uid) {
+        const nowTs = Timestamp.fromMillis(Date.now());
+        const added: MediaItem[] = SAMPLE_LIBRARY_ITEMS.map((raw) => ({
+          id: makeLocalId('item'),
+          ownerId: 'local',
+          ...sanitizeMediaDraft(raw),
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        }));
+        const next = [...added, ...items];
+        setItems(next);
+        saveLocalItems(next);
+        flashNotice('Loaded 6 sample titles');
+        return;
+      }
+
       const batch = writeBatch(db);
       for (const raw of SAMPLE_LIBRARY_ITEMS) {
         const clean = sanitizeMediaDraft(raw);
@@ -508,7 +638,9 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
       await batch.commit();
       flashNotice('Loaded 6 sample titles');
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${uid}/items`);
+      if (uid) {
+        handleFirestoreError(error, OperationType.WRITE, `users/${uid}/items`);
+      }
     } finally {
       setSeeding(false);
     }
@@ -526,6 +658,33 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
         return;
       }
       const slice = parsed.slice(0, 50);
+
+      if (!uid) {
+        const nowTs = Timestamp.fromMillis(Date.now());
+        const imported: MediaItem[] = [];
+        for (const row of slice) {
+          const clean = sanitizeMediaDraft(row as Partial<MediaItemDraft>);
+          if (!clean.title) continue;
+          imported.push({
+            id: makeLocalId('item'),
+            ownerId: 'local',
+            ...clean,
+            categoryIds: [],
+            createdAt: nowTs,
+            updatedAt: nowTs,
+          });
+        }
+        if (imported.length === 0) {
+          flashNotice('No valid titles found in file');
+          return;
+        }
+        const next = [...imported, ...items];
+        setItems(next);
+        saveLocalItems(next);
+        flashNotice(`Imported ${imported.length} titles${parsed.length > 50 ? ' (first 50)' : ''}`);
+        return;
+      }
+
       const batch = writeBatch(db);
       let importedCount = 0;
       for (const row of slice) {
@@ -813,23 +972,30 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
         </button>
         <PWAInstallButton />
         <div className="flex items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-2 min-w-0">
-            {user.photoURL ? (
-              <img
-                src={user.photoURL}
-                alt={user.displayName || 'Account'}
-                referrerPolicy="no-referrer"
-                className="h-7 w-7 rounded-full object-cover shrink-0 border border-[#d4d9e2] dark:border-[#2a3342]"
-              />
-            ) : (
-              <div className="h-7 w-7 rounded-full bg-slate-300 dark:bg-[#232b38] flex items-center justify-center text-xs font-semibold shrink-0">
-                {(user.displayName || 'U').charAt(0).toUpperCase()}
-              </div>
-            )}
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
-              {user.displayName || 'Collector'}
-            </span>
-          </div>
+          {user ? (
+            <div className="flex items-center gap-2 min-w-0">
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'Account'}
+                  referrerPolicy="no-referrer"
+                  className="h-7 w-7 rounded-full object-cover shrink-0 border border-[#d4d9e2] dark:border-[#2a3342]"
+                />
+              ) : (
+                <div className="h-7 w-7 rounded-full bg-slate-300 dark:bg-[#232b38] flex items-center justify-center text-xs font-semibold shrink-0">
+                  {(user.displayName || 'U').charAt(0).toUpperCase()}
+                </div>
+              )}
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
+                {user.displayName || 'Collector'}
+              </span>
+            </div>
+          ) : (
+            <div className="min-w-0">
+              <p className="text-xs font-medium ks-text truncate">Local Library</p>
+              <p className="text-[10.5px] ks-muted truncate">Saved on this device</p>
+            </div>
+          )}
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
@@ -839,14 +1005,29 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
             >
               {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
-            <button
-              type="button"
-              onClick={onSignOut}
-              aria-label="Sign out"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-[#1c222d] transition-colors cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
+            {user ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                aria-label="Sign out"
+                title="Sign out"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-[#1c222d] transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                disabled={signingIn}
+                aria-label="Sign in for cloud sync"
+                title="Optional: sign in with Google to sync across devices"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border ks-border ks-text hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LogIn className="w-3 h-3" />
+                {signingIn ? '...' : 'Sync'}
+              </button>
+            )}
           </div>
         </div>
       </div>
