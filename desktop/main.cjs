@@ -1,15 +1,152 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
 
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require('electron-updater'));
+} catch {
+  autoUpdater = null;
+}
+
 const PREFERRED_PORT = 4173;
+const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // Every 4 hours
 let mainWindow = null;
 let serverProcess = null;
 let serverUrl = '';
+let updateTimer = null;
+let updaterInitialized = false;
+
+const pkgMeta = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+})();
+
+const githubRepoSlug = (() => {
+  const pub = Array.isArray(pkgMeta?.build?.publish) ? pkgMeta.build.publish[0] : pkgMeta?.build?.publish;
+  if (pub && pub.provider === 'github' && pub.owner && pub.repo) {
+    return `${pub.owner}/${pub.repo}`;
+  }
+  if (typeof pkgMeta?.kuroShelfRepo === 'string' && /^[^/\s]+\/[^/\s]+$/.test(pkgMeta.kuroShelfRepo)) {
+    return pkgMeta.kuroShelfRepo;
+  }
+  return '';
+})();
+
+let updateState = {
+  status: 'idle',
+  currentVersion: app.getVersion(),
+  latestVersion: null,
+  percent: 0,
+  message: '',
+  releaseNotesUrl: githubRepoSlug ? `https://github.com/${githubRepoSlug}/releases/latest` : '',
+};
+
+function broadcastUpdateState(patch) {
+  updateState = { ...updateState, ...patch, currentVersion: app.getVersion() };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('kuroshelf:update-status', updateState);
+  }
+}
+
+function setupAutoUpdater() {
+  if (updaterInitialized) return;
+  updaterInitialized = true;
+
+  if (!app.isPackaged || !autoUpdater || !githubRepoSlug) {
+    updateState.status = 'unavailable';
+    updateState.message = !app.isPackaged
+      ? 'Auto-updates run in the installed Windows release build.'
+      : 'Release repository is not configured in this build.';
+    return;
+  }
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = false;
+
+  autoUpdater.on('checking-for-update', () => {
+    broadcastUpdateState({
+      status: 'checking',
+      message: 'Checking GitHub Releases for updates…',
+    });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    broadcastUpdateState({
+      status: 'available',
+      latestVersion: info?.version || null,
+      percent: 0,
+      message: info?.version ? `Downloading KuroShelf v${info.version}…` : 'Downloading update…',
+      releaseNotesUrl: info?.version
+        ? `https://github.com/${githubRepoSlug}/releases/tag/v${info.version}`
+        : `https://github.com/${githubRepoSlug}/releases/latest`,
+    });
+  });
+
+  autoUpdater.on('update-not-available', (info) => {
+    broadcastUpdateState({
+      status: 'up-to-date',
+      latestVersion: info?.version || app.getVersion(),
+      percent: 100,
+      message: 'You are on the latest release.',
+    });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    const pct = Math.max(0, Math.min(100, Math.round(progress?.percent ?? 0)));
+    broadcastUpdateState({
+      status: 'downloading',
+      percent: pct,
+      message: updateState.latestVersion
+        ? `Downloading v${updateState.latestVersion} (${pct}%)…`
+        : `Downloading update (${pct}%)…`,
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    broadcastUpdateState({
+      status: 'downloaded',
+      latestVersion: info?.version || updateState.latestVersion,
+      percent: 100,
+      message: info?.version
+        ? `KuroShelf v${info.version} is ready to install.`
+        : 'Update downloaded and ready to install.',
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    const msg = err instanceof Error ? err.message : 'Could not check for updates.';
+    broadcastUpdateState({
+      status: 'error',
+      message: msg.slice(0, 180),
+    });
+  });
+}
+
+async function triggerUpdateCheck() {
+  setupAutoUpdater();
+  if (!app.isPackaged || !autoUpdater || !githubRepoSlug) {
+    return updateState;
+  }
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (err) {
+    broadcastUpdateState({
+      status: 'error',
+      message: err instanceof Error ? err.message.slice(0, 180) : 'Update check failed.',
+    });
+  }
+  return updateState;
+}
 
 const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) {
@@ -90,7 +227,6 @@ function resolveDistDir() {
   }
   const bundledDesktopDist = path.join(__dirname, 'app-dist');
   const rootDist = path.join(__dirname, '..', 'dist');
-  const fs = require('node:fs');
   if (fs.existsSync(path.join(bundledDesktopDist, 'server.mjs'))) {
     return bundledDesktopDist;
   }
@@ -110,6 +246,7 @@ async function startLocalServer() {
       HOST: 'localhost',
       PORT: String(port),
       DIST_DIR: distDir,
+      ...(githubRepoSlug ? { GITHUB_REPO: githubRepoSlug } : {}),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -129,6 +266,10 @@ async function startLocalServer() {
 }
 
 function stopLocalServer() {
+  if (updateTimer) {
+    clearInterval(updateTimer);
+    updateTimer = null;
+  }
   if (serverProcess && !serverProcess.killed) {
     try {
       serverProcess.kill('SIGTERM');
@@ -206,6 +347,27 @@ function buildMenu() {
         { role: 'close' },
       ],
     },
+    {
+      label: 'Help',
+      submenu: [
+        {
+          label: 'Check for Updates…',
+          click: () => {
+            void triggerUpdateCheck();
+          },
+        },
+        ...(githubRepoSlug
+          ? [
+              {
+                label: 'GitHub Releases',
+                click: () => {
+                  void shell.openExternal(`https://github.com/${githubRepoSlug}/releases`);
+                },
+              },
+            ]
+          : []),
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -230,6 +392,19 @@ function createWindow(url) {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
+  });
+
+  mainWindow.webContents.once('did-finish-load', () => {
+    mainWindow?.webContents.send('kuroshelf:update-status', updateState);
+    if (app.isPackaged && autoUpdater && githubRepoSlug) {
+      setTimeout(() => {
+        void triggerUpdateCheck();
+      }, 3000);
+      if (updateTimer) clearInterval(updateTimer);
+      updateTimer = setInterval(() => {
+        void triggerUpdateCheck();
+      }, UPDATE_CHECK_INTERVAL_MS);
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
@@ -270,7 +445,21 @@ function createWindow(url) {
   void mainWindow.loadURL(url);
 }
 
+ipcMain.handle('kuroshelf:get-update-state', () => updateState);
+ipcMain.handle('kuroshelf:check-for-updates', () => triggerUpdateCheck());
+ipcMain.handle('kuroshelf:install-update', () => {
+  if (!autoUpdater || updateState.status !== 'downloaded') {
+    return false;
+  }
+  stopLocalServer();
+  setImmediate(() => {
+    autoUpdater.quitAndInstall(false, true);
+  });
+  return true;
+});
+
 app.whenReady().then(async () => {
+  setupAutoUpdater();
   buildMenu();
   try {
     const url = await startLocalServer();

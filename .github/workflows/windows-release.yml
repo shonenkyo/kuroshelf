@@ -35,6 +35,8 @@ jobs:
         run: npm install
 
       - name: Build KuroShelf frontend
+        env:
+          VITE_GITHUB_REPO_URL: https://github.com/${{ github.repository }}
         run: npx vite build
 
       - name: Prepare self-contained desktop bundle
@@ -44,20 +46,30 @@ jobs:
           Copy-Item -Recurse dist desktop/app-dist
           npx esbuild server.ts --bundle --platform=node --format=esm --external:vite --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" --outfile=desktop/app-dist/server.mjs
 
-      - name: Set desktop package version from tag
+      - name: Set desktop version and auto-update repository metadata
         shell: pwsh
         run: |
           $rawTag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.version }}" } else { "${{ github.ref_name }}" }
           $ver = $rawTag.TrimStart('v')
           if (-not ($ver -match '^\d+\.\d+\.\d+')) { $ver = '1.0.0' }
-          npm --prefix desktop version $ver --no-git-tag-version --allow-same-version
+          $repoFull = "${{ github.repository }}"
+          $parts = $repoFull.Split('/')
+          $owner = $parts[0]
+          $repo = $parts[1]
+          $pkgPath = "desktop/package.json"
+          $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
+          $pkg.version = $ver
+          $pkg | Add-Member -NotePropertyName kuroShelfRepo -NotePropertyValue $repoFull -Force
+          $publishEntry = [ordered]@{ provider = "github"; owner = $owner; repo = $repo; releaseType = "release" }
+          $pkg.build | Add-Member -NotePropertyName publish -NotePropertyValue @($publishEntry) -Force
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content $pkgPath -Encoding UTF8
           echo "RELEASE_TAG=$rawTag" >> $env:GITHUB_ENV
           echo "RELEASE_VERSION=$ver" >> $env:GITHUB_ENV
 
       - name: Install Electron packager dependencies
         run: npm --prefix desktop install
 
-      - name: Build Windows installer (.exe) and portable app
+      - name: Build Windows installer (.exe), portable app, and update metadata
         run: npm --prefix desktop run build:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -69,6 +81,7 @@ jobs:
           path: |
             desktop/release/*.exe
             desktop/release/*.blockmap
+            desktop/release/latest.yml
 
       - name: Publish GitHub Release
         if: github.event_name == 'push' || github.event.inputs.create_release == true
@@ -79,8 +92,10 @@ jobs:
           generate_release_notes: true
           body: |
             ### Windows Installation
-            - **Installer (recommended):** Download **`KuroShelf-Setup-${{ env.RELEASE_VERSION }}.exe`** and run it to install KuroShelf with Desktop and Start Menu shortcuts.
+            - **Installer (recommended, auto-updates):** Download **`KuroShelf-Setup-${{ env.RELEASE_VERSION }}.exe`** and run it to install KuroShelf with Desktop and Start Menu shortcuts. Future releases update automatically inside the app.
             - **Portable (no install):** Download **`KuroShelf-Portable-${{ env.RELEASE_VERSION }}.exe`** and run it directly.
           files: |
             desktop/release/KuroShelf-Setup-*.exe
             desktop/release/KuroShelf-Portable-*.exe
+            desktop/release/*.blockmap
+            desktop/release/latest.yml

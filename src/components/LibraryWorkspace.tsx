@@ -79,6 +79,7 @@ import {
 import { CategoryModal } from './CategoryModal';
 import { DetailDrawer } from './DetailDrawer';
 import { PWAInstallButton } from './PWAInstallButton';
+import { UpdateSidebarControl, UpdateToast, useDesktopAutoUpdate } from './UpdateBanner';
 import { SearchSection } from './SearchSection';
 import { StatsView } from './StatsView';
 import { TitleCard } from './TitleCard';
@@ -175,6 +176,7 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
   const [recsSeed, setRecsSeed] = useState<{ type: MediaType | 'all'; nonce: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const desktopUpdate = useDesktopAutoUpdate();
 
   const uid = user?.uid ?? null;
 
@@ -971,6 +973,12 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
           />
         </button>
         <PWAInstallButton />
+        <UpdateSidebarControl
+          isDesktop={desktopUpdate.isDesktop}
+          state={desktopUpdate.state}
+          onCheck={() => void desktopUpdate.checkForUpdates()}
+          onInstall={() => void desktopUpdate.installUpdate()}
+        />
         <div className="flex items-center justify-between gap-2 pt-1">
           {user ? (
             <div className="flex items-center gap-2 min-w-0">
@@ -1686,6 +1694,13 @@ export const LibraryWorkspace: React.FC<LibraryWorkspaceProps> = ({
           {notice}
         </div>
       )}
+
+      {/* Desktop Auto-Update Progress / Restart Notification */}
+      <UpdateToast
+        isDesktop={desktopUpdate.isDesktop}
+        state={desktopUpdate.state}
+        onInstall={() => void desktopUpdate.installUpdate()}
+      />
     </div>
   );
 };

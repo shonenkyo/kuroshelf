@@ -12,7 +12,7 @@
 - **Category-Wise Recommendations** — Suggests similar titles based on what you already read, watch, or play, clearly labeled by media type (`Manhwa`, `Webnovel`, `Anime`, `Game`, etc.).
 - **Gaming Themes & Custom Theme Maker** — Switch between preset gaming color themes or design, preview, export, and import your own custom palette.
 - **Free Local Mode & Optional Cloud Sync** — Use KuroShelf immediately with **no sign-in required** (saved locally on your device), or optionally sign in with Google to sync privately via Firebase Firestore. Export your library to JSON or CSV anytime.
-- **Standalone Windows Desktop App** — Runs in its own native Windows window using a bundled local server (no separate Node.js installation needed for Release builds).
+- **Standalone Windows Desktop App with Auto-Updates** — Runs in its own native Windows window using a bundled local server (no separate Node.js needed). Installer builds automatically check GitHub Releases, download new versions in the background, and let you restart to install right from the app page.
 
 ---
 
@@ -21,9 +21,11 @@
 ### Option 1: Windows Installer (Recommended)
 1. Open this repository's **Releases** page on GitHub.
 2. Under the latest release, download one of the `.exe` files:
-   - **`KuroShelf-Setup-1.0.0.exe`** — Standard installer (adds **Start Menu** & **Desktop** shortcuts and an uninstaller).
+   - **`KuroShelf-Setup-1.0.0.exe`** — Standard installer (adds **Start Menu** & **Desktop** shortcuts, an uninstaller, and **automatic updates**).
    - **`KuroShelf-Portable-1.0.0.exe`** — Portable version (run directly without installing).
 3. Double-click the downloaded file to launch **KuroShelf**.
+
+Once installed, KuroShelf automatically checks for new releases on startup and every 4 hours (or click **Check for updates** in the sidebar / **Help → Check for Updates…**). When a new release is ready, click **Restart & Install** inside the app page.
 
 > **Windows SmartScreen note:** Unsigned community GitHub releases may trigger a *"Windows protected your PC"* warning. If you downloaded the file from this repository's official **Releases** page, click **More info → Run anyway**.
 

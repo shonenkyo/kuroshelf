@@ -1217,6 +1217,93 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+// Cached GitHub Release lookup for in-app update notifications
+let cachedRelease: { slug: string; fetchedAt: number; payload: Record<string, unknown> } | null = null;
+
+function extractGithubRepoSlug(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'github.com' && host !== 'www.github.com') return '';
+    const parts = parsed.pathname.replace(/\/+$/, '').replace(/\.git$/i, '').split('/').filter(Boolean);
+    if (parts.length !== 2) return '';
+    const slug = `${parts[0]}/${parts[1]}`;
+    return /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(slug) ? slug : '';
+  } catch {
+    return '';
+  }
+}
+
+app.get('/api/app/latest-release', async (_req, res) => {
+  const slug = extractGithubRepoSlug(process.env.GITHUB_REPO || process.env.VITE_GITHUB_REPO_URL || '');
+  if (!slug) {
+    res.json({ configured: false });
+    return;
+  }
+  const now = Date.now();
+  if (cachedRelease && cachedRelease.slug === slug && now - cachedRelease.fetchedAt < 10 * 60_000) {
+    res.json(cachedRelease.payload);
+    return;
+  }
+  try {
+    const r = await fetchWithTimeout(
+      `https://api.github.com/repos/${slug}/releases/latest`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': DEFAULT_HEADERS['User-Agent'],
+        },
+      },
+      6000
+    );
+    if (!r.ok) {
+      res.json({ configured: true, repo: slug, available: false });
+      return;
+    }
+    const data = (await r.json()) as Record<string, unknown>;
+    const tagName = typeof data.tag_name === 'string' ? data.tag_name : '';
+    const version = tagName.replace(/^v/i, '');
+    const releaseUrl = safeHttpUrl(typeof data.html_url === 'string' ? data.html_url : '');
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    const setupAsset = assets.find(
+      (a: unknown) =>
+        a &&
+        typeof a === 'object' &&
+        typeof (a as { name?: unknown }).name === 'string' &&
+        /setup.*\.exe$/i.test((a as { name: string }).name)
+    ) as { name?: string; browser_download_url?: string } | undefined;
+    const portableAsset = assets.find(
+      (a: unknown) =>
+        a &&
+        typeof a === 'object' &&
+        typeof (a as { name?: unknown }).name === 'string' &&
+        /portable.*\.exe$/i.test((a as { name: string }).name)
+    ) as { name?: string; browser_download_url?: string } | undefined;
+
+    const payload = {
+      configured: true,
+      repo: slug,
+      available: Boolean(version),
+      tagName,
+      version,
+      releaseUrl,
+      setupUrl: safeHttpUrl(setupAsset?.browser_download_url || ''),
+      setupName: setupAsset?.name || '',
+      portableUrl: safeHttpUrl(portableAsset?.browser_download_url || ''),
+      portableName: portableAsset?.name || '',
+      publishedAt: typeof data.published_at === 'string' ? data.published_at : null,
+    };
+    cachedRelease = { slug, fetchedAt: now, payload };
+    res.json(payload);
+  } catch {
+    res.json({ configured: true, repo: slug, available: false });
+  }
+});
+
 app.get('/api/metadata/search', async (req, res) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   if (!checkRateLimit(ip)) {
